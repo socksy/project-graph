@@ -4,3 +4,4 @@ config.edn
 .clj-kondo/.cache/
 src-tauri/target/
 server.log
+src-tauri/gen/
