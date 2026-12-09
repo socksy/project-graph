@@ -242,6 +242,8 @@ const MENU=[
   {key:"r",cmd:"refresh-project",name:"refresh",sub:()=>"reload data",enabled:()=>true,run:()=>refresh()}]},
  // A top-level entry with run instead of actions is a command of its own.
  {key:"m",cmd:"goto-mine",name:"mine",enabled:()=>true,run:()=>focusTicket(document.querySelector('.yours .card'))},
+ {key:"g",name:"go",actions:[
+  {key:"g",cmd:"goto-first-ticket",name:"first",sub:()=>"ticket",enabled:()=>true,run:()=>focusTicket(navigable()[0])}]},
  {key:"t",name:"toggle",actions:[
   {key:"t",cmd:"toggle-theme",name:"theme",sub:()=>"light / dark",enabled:()=>true,run:()=>toggleTheme()}]}];
 const label=(v,t)=>typeof v==="function"?v(t):v;
@@ -332,10 +334,11 @@ const calm=matchMedia('(prefers-reduced-motion: reduce)');
 // flashes a menu; typing on regardless works the same whether it's showing yet or not.
 const RING_DELAY_MS=400;
 let ringTimer=null;
-function openRing(key){
- const s=menuScale();
+function openRing(key,group=null){
+ const s=menuScale(),typed=group?[group]:["SPC"];
  clearTimeout(ringTimer);
- show({mode:"ring",key,group:null,hi:null,drag:null,scale:s,visible:false,typed:["SPC"],x:innerWidth/2+scrollX,y:innerHeight/2+scrollY});
+ show({mode:"ring",key,group,hi:null,drag:null,scale:s,visible:false,typed,x:innerWidth/2+scrollX,y:innerHeight/2+scrollY});
+ echo(typed);
  ringTimer=setTimeout(()=>{
   if(ui.mode!=="ring")return;
   show({...ui,visible:true});
@@ -411,7 +414,7 @@ const find=document.getElementById('find');
 const centreOf=el=>{const r=el.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]};
 const openAt=el=>openPie(keyOf(el),...centreOf(el),null,el);
 // The keyboard ring for whatever is selected: the focused ticket, else the project.
-function openRingHere(){const el=current();openRing(el?keyOf(el):null)}
+function openRingHere(group){const el=current();openRing(el?keyOf(el):null,group)}
 // Search, vim style: every word typed must appear in a ticket's number or title. Matches stay
 // lit while typing; Enter, n or Cmd+G go to the next match, Shift+Enter, p, N or Cmd+Shift+G to
 // the previous one. Folded rows holding a match are unfolded.
@@ -556,20 +559,19 @@ themeButton.addEventListener('click',toggleTheme);
 themeButton.textContent=document.documentElement.dataset.theme==="dark"?"Light mode":"Dark mode";
 const refresh=()=>document.getElementById('refresh').click();
 
-const GROUPS={"g":"go"};
 const BINDINGS=[
  ["h","move-left",()=>move("h")],
  ["j","move-down",()=>move("j")],
  ["k","move-up",()=>move("k")],
  ["l","move-right",()=>move("l")],
- ["g g","goto-first-ticket",()=>focusTicket(navigable()[0])],
+ ["g","open-go-ring",()=>openRingHere("g")],
  ["G","goto-last-ticket",()=>focusTicket(navigable().at(-1))],
  ["RET","open-click-menu",()=>withTicket(openAt)],
  ["/","search-tickets",jump],
  ["n","search-next",()=>nextMatch(1)],
  ["p","search-previous",()=>nextMatch(-1)],
  ["N","search-previous",()=>nextMatch(-1)],
- ["SPC","open-command-ring",openRingHere],
+ ["SPC","open-command-ring",()=>openRingHere()],
  ["SPC SPC","execute-command",()=>openPalette()],
  ["K","toggle-description",togglePeek],
  ["?","describe-bindings",()=>showAllKeys()]];
@@ -582,16 +584,6 @@ const COMMANDS=(()=>{
  return [...byName.values()].sort((a,b)=>a.name.localeCompare(b.name))})();
 
 const whichKey=document.getElementById('whichkey');
-function nextKeys(prefix){
- const seen=new Map();
- for(const [seq,label] of BINDINGS){
-  if(!seq.startsWith(prefix+" "))continue;
-  const k=seq.slice(prefix.length+1).split(" ")[0],full=prefix+" "+k;
-  if(!seen.has(k))seen.set(k,seq===full?label:"+"+GROUPS[full])}
- return [...seen]}
-function showWhichKey(prefix){
- whichKey.hidden=!prefix;if(!prefix)return;
- whichKey.innerHTML=`<b>${esc(prefix)}-</b>`+nextKeys(prefix).map(([k,l])=>`<span><kbd>${esc(k)}</kbd> ${esc(l)}</span>`).join("")}
 function showAllKeys(){
  whichKey.hidden=false;
  whichKey.innerHTML=[...COMMANDS.map(c=>[c.keys.join(" / "),c.name]),["⌫","back a level in the SPC menu"],["v r e t g l d","in the click menu"],["Esc / C-g","cancel"]]
@@ -606,9 +598,8 @@ function echo(keys,result,status){
  if(result){const r=document.createElement('span');r.textContent=(status==="bad"?"✗ ":"→ ")+result;if(status==="bad")r.className="bad";keysEl.append(r)}
  keysEl.hidden=false;
  if(status)keysTimer=setTimeout(()=>{keysEl.classList.add('fading');keysTimer=setTimeout(()=>{keysEl.hidden=true},300)},1400)}
-let pending=[];
 const tokenOf=e=>({" ":"SPC","Enter":"RET"})[e.key]??e.key;
-function reset(){pending=[];showWhichKey("")}
+const reset=()=>{whichKey.hidden=true};
 
 addEventListener('keydown',e=>{
  if(e.metaKey&&e.key.toLowerCase()==="g"&&searchWords().length){e.preventDefault();nextMatch(e.shiftKey?-1:1);return}
@@ -626,7 +617,7 @@ addEventListener('keydown',e=>{
   return}
  if(ui.mode==="pie"){
   if(e.metaKey||e.ctrlKey||e.altKey)return;
-  if(e.key===" "){e.preventDefault();echo(["SPC"]);openRing(ui.key);return}
+  if(e.key===" "){e.preventDefault();openRing(ui.key);return}
   const i=SLICES.findIndex(s=>s.hotkey===e.key.toLowerCase());
   if(i>=0){e.preventDefault();const t=tickets[ui.key];echo([e.key],SLICES[i].cmd,SLICES[i].enabled(t)?"done":"bad");pick(i)}
   return}
@@ -652,15 +643,10 @@ addEventListener('keydown',e=>{
   return}
  if(ui.mode!=="idle"||e.metaKey||e.ctrlKey||e.altKey||e.target.matches?.('input,select'))return;
  if(e.key.length>1&&!["Enter"].includes(e.key))return;
- const seq=[...pending,tokenOf(e)].join(" ");
- const hit=BINDINGS.find(([s])=>s===seq);
- if(hit){e.preventDefault();reset();
-  // SPC starts a sequence in the ring, so the echo stays open rather than reporting a result.
-  if(seq==="SPC"){echo(["SPC"]);hit[2]();return}
-  echo(seq.split(" "),hit[1],"done");hit[2]();return}
- if(BINDINGS.some(([s])=>s.startsWith(seq+" "))){e.preventDefault();pending=seq.split(" ");showWhichKey(seq);echo(pending);return}
- if(pending.length){e.preventDefault();echo(seq.split(" "),"undefined","bad")}
- reset()});
+ reset();
+ const hit=BINDINGS.find(([s])=>s===tokenOf(e));
+ // A binding that opens the ring echoes its own keys, replacing this.
+ if(hit){e.preventDefault();echo([hit[0]],hit[1],"done");hit[2]()}});
 graph.addEventListener('click',e=>{const card=e.target.closest('.card');if(card&&!e.detail)openAt(card)});
 }</script>
 </body></html>
