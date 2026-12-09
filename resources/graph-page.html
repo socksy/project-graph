@@ -80,20 +80,30 @@ details.lane summary{cursor:pointer}
 
 #graph.focus .node,#graph.focus .edge,#graph.focus .card{opacity:.2;transition:opacity .15s}#graph.focus .on{opacity:1}
 
-#pie{position:absolute;width:430px;height:430px;margin:-215px 0 0 -215px;--s:1;opacity:0;transform:scale(calc(var(--s)*.75));transition:opacity .1s,transform .1s ease-in;z-index:9;overflow:visible;pointer-events:none}
-#pie.on{opacity:1;transform:scale(var(--s));pointer-events:auto;transition:none}
-#pie .w{fill:var(--node);stroke:var(--line);stroke-width:1}
-#pie .grp{fill:color-mix(in oklch,var(--ms) 75%,var(--node));stroke:var(--canvas);stroke-width:2}
-#pie .w.hi{fill:color-mix(in oklch,var(--mine) 22%,var(--node))}#pie .grp.on{fill:var(--ink)}
-#pie .w.off{fill:color-mix(in oklch,var(--node) 60%,var(--canvas))}
-#pie text{fill:var(--ink);font:500 11px Inter,system-ui,sans-serif;text-anchor:middle;dominant-baseline:middle;pointer-events:none}
-#pie text.k{font:700 15px ui-monospace,Menlo,monospace}#pie text.s{font-size:10px;fill:var(--sub)}
-#pie text.on{fill:var(--canvas)}#pie text.off{opacity:.4}
-#pie .hub{fill:var(--canvas);stroke:var(--line)}#pie text.t{font-weight:700;font-size:12px;fill:var(--mine-ink)}
+#pie{position:absolute;width:290px;height:290px;margin:-145px 0 0 -145px;opacity:0;transform:scale(.75);transition:opacity .1s,transform .1s ease-in;z-index:9;overflow:visible;pointer-events:none}
+#pie.on{opacity:1;transform:none;pointer-events:auto;transition:none}
+#pie .w{fill:var(--node);stroke:var(--canvas);stroke-width:2}#pie .w.hi{fill:var(--ink)}#pie .w.off{fill:color-mix(in oklch,var(--node) 70%,var(--canvas))}
+#pie text{fill:var(--ink);font:600 13px Inter,system-ui,sans-serif;text-anchor:middle;dominant-baseline:middle}
+#pie text.sub{font-size:10.5px;font-weight:400;fill:var(--sub)}#pie text.hi{fill:var(--canvas)}#pie text.off{opacity:.4}
+#pie .hub{fill:var(--canvas);stroke:var(--line)}#pie .t{font-weight:700;font-size:12px}
+#ring{position:absolute;width:430px;height:430px;margin:-215px 0 0 -215px;--s:1;opacity:0;transform:scale(calc(var(--s)*.75));transition:opacity .1s,transform .1s ease-in;z-index:9;overflow:visible;pointer-events:none}
+#ring.on{opacity:1;transform:scale(var(--s));pointer-events:auto;transition:none}
+#ring .w{fill:var(--node);stroke:var(--line);stroke-width:1}
+#ring .grp{fill:color-mix(in oklch,var(--ms) 75%,var(--node));stroke:var(--canvas);stroke-width:2}
+#ring .w.hi{fill:color-mix(in oklch,var(--mine) 22%,var(--node))}#ring .grp.on{fill:var(--ink)}
+#ring .w.off{fill:color-mix(in oklch,var(--node) 60%,var(--canvas))}
+#ring text{fill:var(--ink);font:500 11px Inter,system-ui,sans-serif;text-anchor:middle;dominant-baseline:middle;pointer-events:none}
+#ring text.k{font:700 15px ui-monospace,Menlo,monospace}#ring text.s{font-size:10px;fill:var(--sub)}
+#ring text.on{fill:var(--canvas)}#ring text.off{opacity:.4}
+#ring .hub{fill:var(--canvas);stroke:var(--line)}#ring text.t{font-weight:700;font-size:12px;fill:var(--mine-ink)}
 #list{position:absolute;z-index:10;background:var(--node);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:6px;width:min(420px,calc(100vw - 16px));max-height:min(480px,calc(100vh - 16px));overflow-y:auto;box-shadow:0 10px 30px rgb(0 0 0/.25)}
 #list button{display:flex;flex-direction:column;width:100%;text-align:left;font:14px/1.3 Inter,system-ui,sans-serif;min-height:44px;padding:6px 10px;border:0;border-radius:6px;background:none;color:inherit;cursor:pointer}
 #list button b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#list button small{color:var(--sub);font-size:12px}
 #list button:hover,#list button:focus-visible{background:color-mix(in oklch,var(--review) 25%,transparent)}
+#keys{position:fixed;left:16px;bottom:16px;z-index:12;display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;background:var(--ink);color:var(--canvas);font:13px/1.2 Inter,system-ui,sans-serif;box-shadow:0 6px 18px rgb(0 0 0/.2);transition:opacity .3s}
+#keys kbd{font:600 12px ui-monospace,Menlo,monospace;padding:2px 6px;border-radius:5px;background:color-mix(in oklch,var(--canvas) 20%,var(--ink))}
+#keys.fading{opacity:0}#keys .bad{color:#ff7a70}
+#whichkey:not([hidden])~#keys{display:none}
 #whichkey{position:fixed;left:0;right:0;bottom:0;z-index:12;display:flex;flex-wrap:wrap;gap:6px 22px;padding:10px max(3vw,12px);background:var(--ink);color:var(--canvas);font:13px/1.4 ui-monospace,Menlo,monospace}
 #whichkey kbd{color:var(--review);font:inherit;font-weight:700}
 #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:var(--ink);color:var(--canvas);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:.2s;pointer-events:none;max-width:min(620px,92vw);z-index:11}
@@ -115,8 +125,9 @@ details.lane summary{cursor:pointer}
 </header>
 %%WARNINGS%%
 <div id="graph">%%SVG%%</div>
-<svg id="pie" viewBox="-215 -215 430 430" aria-hidden="true"><defs><filter id="pie-shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000" flood-opacity=".25"/></filter></defs><g id="pie-body" filter="url(#pie-shadow)"></g></svg>
-<div id="list" hidden></div><div id="whichkey" hidden></div><div id="toast" role="status"></div>
+<svg id="ring" viewBox="-215 -215 430 430" aria-hidden="true"><defs><filter id="ring-shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000" flood-opacity=".25"/></filter></defs><g id="ring-body" filter="url(#ring-shadow)"></g></svg>
+<svg id="pie" viewBox="-145 -145 290 290" aria-hidden="true"><defs><filter id="pie-shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000" flood-opacity=".25"/></filter></defs><g id="pie-body" filter="url(#pie-shadow)"></g></svg>
+<div id="keys" aria-live="polite" hidden></div><div id="list" hidden></div><div id="whichkey" hidden></div><div id="toast" role="status"></div>
 <script id="data" type="application/json">%%DATA%%</script>
 <script>{
 const data=JSON.parse(document.getElementById('data').textContent);
@@ -169,7 +180,26 @@ const day=s=>(s.end||"").slice(5,10);
 function when(s){const end=new Date(s.end),mins=Math.round((end-new Date(s.start))/60000);
  return `${end.toLocaleDateString(undefined,{month:"short",day:"numeric"})} ${end.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"})} · ${mins<60?mins+" min":Math.floor(mins/60)+" h "+mins%60+" min"}`}
 
-// One menu for mouse and keys. Groups form the inner ring and the chosen group's actions the outer
+// The click menu: six fixed slices round the ticket.
+const SLICES=[
+ {name:"Review",hotkey:"v",angle:-150,enabled:t=>t.pr&&!["merged","closed"].includes(t.pr.state),sub:()=>"/simpler-review",run:t=>act("review",t.key)},
+ {name:"Resume",hotkey:"r",angle:-90,enabled:t=>t.sessions.length||t.canStart,label:t=>t.sessions.length?"Resume":"Start",sub:t=>t.sessions.length?`latest ${day(latest(t))}`:"new session",
+  run:t=>t.sessions.length?act("resume",t.key,latest(t).id):act("start",t.key)},
+ {name:"Explain",hotkey:"e",angle:-30,enabled:t=>t.pr,sub:()=>"/grok",run:t=>act("explain",t.key)},
+ {name:"Todoist",hotkey:"t",angle:30,enabled:t=>t.todoist,sub:t=>t.todoist?"task":"no task",run:t=>go(t.todoist)},
+ {name:"GitHub",hotkey:"g",angle:90,enabled:t=>t.pr,sub:t=>t.pr?`#${t.pr.number} ${t.pr.state}`:"no PR",run:t=>go(t.pr.url)},
+ {name:"Linear",hotkey:"l",angle:150,enabled:t=>t.kind==="issue",sub:t=>t.kind==="issue"?t.key:"no issue",run:t=>go(t.url)}];
+const RIM=140;
+function wedge(c){const a0=(c-30)*RAD+.025,a1=(c+30)*RAD-.025,p=(a,r)=>`${(Math.cos(a)*r).toFixed(1)} ${(Math.sin(a)*r).toFixed(1)}`;return `M${p(a0,HUB)}L${p(a0,RIM)}A${RIM} ${RIM} 0 0 1 ${p(a1,RIM)}L${p(a1,HUB)}A${HUB} ${HUB} 0 0 0 ${p(a0,HUB)}Z`}
+function sliceAt(dx,dy){if(Math.hypot(dx,dy)<HUB)return -1;const a=Math.atan2(dy,dx)/RAD;let best=0,bd=999;SLICES.forEach((s,i)=>{const d=Math.abs(((a-s.angle+540)%360)-180);if(d<bd){bd=d;best=i}});return best}
+const pieBody=document.getElementById('pie-body');
+function pieSvg(t,hi){const n=t.sessions.length;
+ return SLICES.map((s,i)=>{const ok=!!s.enabled(t),c=i===hi&&ok?" hi":ok?"":" off",x=Math.cos(s.angle*RAD)*96,y=Math.sin(s.angle*RAD)*96;
+  return `<path class="w${c}" d="${wedge(s.angle)}"/><text class="${c}" x="${x.toFixed(1)}" y="${(y-7).toFixed(1)}">${esc(s.label?s.label(t):s.name)}</text><text class="sub${c}" x="${x.toFixed(1)}" y="${(y+9).toFixed(1)}">${esc(s.sub(t))}</text>`}).join("")
+  +`<circle class="hub" r="${HUB-4}"/><text class="t" y="-5">${esc(t.kind==="pr"?"#"+t.pr.number:t.key)}</text><text class="sub" y="10">hold: ${n} session${n===1?"":"s"}</text>`}
+
+
+// The keyboard menu (SPC). Groups form the inner ring and the chosen group's actions the outer
 // ring. Each letter sits where its key is on a QWERTY keyboard, at the same angle in both rings,
 // so the eye goes where the finger goes. `t` is the ticket the menu is for, or null for the project.
 const MENU=[
@@ -236,17 +266,19 @@ function ringSvg(t,group,hi){
   `<text class="s" y="10">${t?`hold: ${n} session${n===1?"":"s"}`:"no ticket"}</text>`);
  return out.join("")}
 
-// The menu is one value: idle, the ring (for a ticket or the project), or a ticket's session list.
-const pie=document.getElementById('pie'),pieBody=document.getElementById('pie-body'),list=document.getElementById('list');
+// The menu is one value: idle, the click pie, the keyboard ring (for a ticket or the project), or a ticket's session list.
+const ringEl=document.getElementById('ring'),ringBody=document.getElementById('ring-body'),pie=document.getElementById('pie'),list=document.getElementById('list');
 let ui={mode:"idle"};
 const menuScale=()=>Math.min(1,(innerWidth-16)/(SIZE*2),(innerHeight-16)/(SIZE*2));
 function show(next){
  ui=next;
  const t=tickets[ui.key]??null;
- pie.classList.toggle('on',ui.mode==="ring");
+ pie.classList.toggle('on',ui.mode==="pie");
+ ringEl.classList.toggle('on',ui.mode==="ring"&&ui.visible);
  list.hidden=ui.mode!=="list";
- highlight(ui.key);
- if(ui.mode==="ring"){pie.style.left=ui.x+"px";pie.style.top=ui.y+"px";pie.style.setProperty('--s',ui.scale);pieBody.innerHTML=ringSvg(t,ui.group,ui.hi)}
+ highlight(ui.mode==="ring"&&!ui.visible?null:ui.key);
+ if(ui.mode==="pie"){pie.style.left=ui.x+"px";pie.style.top=ui.y+"px";pieBody.innerHTML=pieSvg(t,ui.hi)}
+ if(ui.mode==="ring"){ringEl.style.left=ui.x+"px";ringEl.style.top=ui.y+"px";ringEl.style.setProperty('--s',ui.scale);ringBody.innerHTML=ringSvg(t,ui.group,ui.hi)}
  if(ui.mode==="list"){
   list.innerHTML=(t.canStart?`<button data-new><b>New session</b></button>`:"")
    +t.sessions.map((s,i)=>[s,i]).reverse().map(([s,i])=>`<button data-i="${i}"><b>${esc(s.title||"Untitled session")}</b><small>${esc(when(s))}</small></button>`).join("");
@@ -257,23 +289,43 @@ function show(next){
 const idle=()=>show({mode:"idle"});
 // Menu positions are page coordinates, so the menu stays with its ticket when the page scrolls.
 const calm=matchMedia('(prefers-reduced-motion: reduce)');
-function openRing(key,x,y,drag){
- const s=menuScale(),m=SIZE*s+8;
- show({mode:"ring",key,group:null,hi:null,drag,scale:s,clickX:x+scrollX,clickY:y+scrollY,
-  x:Math.max(m,Math.min(x,innerWidth-m))+scrollX,y:Math.max(m,Math.min(y,innerHeight-m))+scrollY});
- // Every ring, including one replacing an open ring, opens with a small bounce.
- if(!calm.matches)pie.animate([{opacity:0,transform:`scale(${s*.75})`},{opacity:1,transform:`scale(${s})`}],{duration:260,easing:"cubic-bezier(.34,1.7,.6,1)"})}
+// The SPC ring sits mid-window and only shows after a pause, so a shortcut typed quickly never
+// flashes a menu; typing on regardless works the same whether it's showing yet or not.
+const RING_DELAY_MS=400;
+let ringTimer=null;
+function openRing(key){
+ const s=menuScale();
+ clearTimeout(ringTimer);
+ show({mode:"ring",key,group:null,hi:null,drag:null,scale:s,visible:false,typed:["SPC"],x:innerWidth/2+scrollX,y:innerHeight/2+scrollY});
+ ringTimer=setTimeout(()=>{
+  if(ui.mode!=="ring")return;
+  show({...ui,visible:true});
+  if(!calm.matches)ringEl.animate([{opacity:0,transform:`scale(${s*.75})`},{opacity:1,transform:`scale(${s})`}],{duration:260,easing:"cubic-bezier(.34,1.7,.6,1)"})},RING_DELAY_MS)}
+function openPie(key,x,y,drag){
+ show({mode:"pie",key,hi:-1,drag,clickX:x+scrollX,clickY:y+scrollY,
+  x:Math.max(145,Math.min(x,innerWidth-145))+scrollX,y:Math.max(145,Math.min(y,innerHeight-145))+scrollY});
+ // Every pie, including one replacing an open pie, opens with a small bounce.
+ if(!calm.matches)pie.animate([{opacity:0,transform:"scale(.75)"},{opacity:1,transform:"none"}],{duration:260,easing:"cubic-bezier(.34,1.7,.6,1)"})}
+function pick(i){const t=tickets[ui.key],s=SLICES[i];if(!s.enabled(t)){toast(`${s.name} doesn't apply to ${t.key}`);return}idle();s.run(t)}
 function choose(a){const t=tickets[ui.key]??null;
  if(!a.enabled(t)){toast(`${label(a.name,t)} doesn't apply ${t?"to "+t.key:"without a ticket"}`);return}
  idle();a.run(t)}
 function sessionsFor(t){if(!t.sessions.length&&!t.canStart){toast(`No sessions on ${t.key} yet`);return}
- show({mode:"list",key:t.key,clickX:ui.clickX??ui.x,clickY:ui.clickY??ui.y})}
-const ringHit=e=>hitAt((e.pageX-ui.x)/ui.scale,(e.pageY-ui.y)/ui.scale,ui.group);
+ show({mode:"list",key:t.key,clickX:ui.clickX??ui.x-120,clickY:ui.clickY??ui.y-120})}
+const ringHit=e=>!ui.visible?{}:hitAt((e.pageX-ui.x)/ui.scale,(e.pageY-ui.y)/ui.scale,ui.group);
 
 addEventListener('pointerdown',e=>{
  const key=ticketAt(e);
  switch(ui.mode){
   case "list":if(!list.contains(e.target))idle();return;
+  case "pie":{const dx=e.pageX-ui.x,dy=e.pageY-ui.y;
+   if(Math.hypot(dx,dy)<=RIM){
+    e.preventDefault();const i=sliceAt(dx,dy);
+    // The centre needs a hold to open the session list; a quick click there just closes the menu.
+    if(i<0)holdTimer=setTimeout(()=>{holdTimer=null;listArmed=false;sessionsFor(tickets[ui.key])},HOLD_MS);else pick(i);
+    return}
+   if(!key){idle();return}
+   break}
   case "ring":{const hit=ringHit(e);
    if(hit.hub){e.preventDefault();
     // The centre needs a hold to open the session list; a quick click there just closes the menu.
@@ -282,8 +334,11 @@ addEventListener('pointerdown',e=>{
    if(hit.group){e.preventDefault();show({...ui,group:hit.group,hi:null});return}
    if(hit.action){e.preventDefault();choose(hit.action);return}
    if(!key){idle();return}}
-  default:if(key&&tickets[key]){e.preventDefault();openRing(key,e.clientX,e.clientY,{x:e.pageX,y:e.pageY})}}},true);
-addEventListener('pointermove',e=>{if(ui.mode!=="ring")return;
+  }
+ if(key&&tickets[key]){e.preventDefault();openPie(key,e.clientX,e.clientY,{x:e.pageX,y:e.pageY})}},true);
+addEventListener('pointermove',e=>{
+ if(ui.mode==="pie"){const hi=sliceAt(e.pageX-ui.x,e.pageY-ui.y);if(hi!==ui.hi)show({...ui,hi});return}
+ if(ui.mode!=="ring")return;
  const hit=ringHit(e);
  // Passing over a group opens its actions; passing over an action marks it.
  if(hit.group&&hit.group!==ui.group)show({...ui,group:hit.group,hi:null});
@@ -294,16 +349,22 @@ addEventListener('pointerup',e=>{
  // The release that ends a hold lands on the list that just opened; it mustn't count as a pick.
  if(!listArmed)setTimeout(()=>{listArmed=true});
  if(holdTimer){clearTimeout(holdTimer);holdTimer=null;idle();return}
+ if(ui.mode==="pie"&&ui.drag){
+  // Press on a ticket, flick toward a slice, let go: that slice runs.
+  const flicked=Math.hypot(e.pageX-ui.drag.x,e.pageY-ui.drag.y)>HUB;
+  if(flicked&&ui.hi>=0)pick(ui.hi);else show({...ui,drag:null});
+  return}
  if(ui.mode!=="ring"||!ui.drag)return;
- // Press on a ticket, drag through a group onto an action, let go: that action runs.
+ // Press, drag through a group onto an action, let go: that action runs.
  const hit=ringHit(e),dragged=Math.hypot(e.pageX-ui.drag.x,e.pageY-ui.drag.y)>HUB;
  if(dragged&&hit.action)choose(hit.action);else show({...ui,drag:null})});
 list.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!listArmed)return;const t=tickets[ui.key];idle();
  if(b.hasAttribute('data-new'))act("start",t.key);else act("resume",t.key,t.sessions[+b.dataset.i].id)});
 const find=document.getElementById('find');
-const openAt=el=>{const r=el.getBoundingClientRect();openRing(keyOf(el),r.x+r.width/2,r.y+r.height/2,null)};
-// The ring for whatever is selected: the focused ticket, else the project, in the middle of the window.
-function openRingHere(){const el=current();if(el)openAt(el);else openRing(null,innerWidth/2,innerHeight/2,null)}
+const centreOf=el=>{const r=el.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]};
+const openAt=el=>openPie(keyOf(el),...centreOf(el),null);
+// The keyboard ring for whatever is selected: the focused ticket, else the project.
+function openRingHere(){const el=current();openRing(el?keyOf(el):null)}
 // Search, vim style: every word typed must appear in a ticket's number or title. Matches stay
 // lit while typing; Enter, n or Cmd+G go to the next match, Shift+Enter, p, N or Cmd+Shift+G to
 // the previous one. Folded rows holding a match are unfolded.
@@ -421,7 +482,7 @@ const BINDINGS=[
  ["l","right",()=>move("l")],
  ["g g","first ticket",()=>focusTicket(navigable()[0])],
  ["G","last ticket",()=>focusTicket(navigable().at(-1))],
- ["RET","menu",()=>withTicket(openAt)],
+ ["RET","click menu for the selected ticket",()=>withTicket(openAt)],
  ["/","search tickets",jump],
  ["n","next match",()=>nextMatch(1)],
  ["p","previous match",()=>nextMatch(-1)],
@@ -443,8 +504,18 @@ function showWhichKey(prefix){
 function showAllKeys(){
  const menuKeys=MENU.flatMap(g=>g.actions.map(a=>[`SPC ${g.key} ${a.key}`,`${g.name}: ${typeof a.name==="function"?"resume or start":a.name}`]));
  whichKey.hidden=false;
- whichKey.innerHTML=[...BINDINGS,["SPC SPC","search tickets"],["SPC y","yours"],...menuKeys,["⌫","back a level in the menu"],["Esc / C-g","cancel"]]
+ whichKey.innerHTML=[...BINDINGS,["SPC SPC","search tickets"],["SPC y","yours"],...menuKeys,["⌫","back a level in the SPC menu"],["v r e t g l","in the click menu"],["Esc / C-g","cancel"]]
   .map(([k,l])=>`<span><kbd>${esc(k)}</kbd> ${esc(l)}</span>`).join("")}
+// Bottom-left echo of the keys typed, so a typo is visible: the keys so far while a sequence is open,
+// then what they did, or that they did nothing.
+const keysEl=document.getElementById('keys');let keysTimer;
+function echo(keys,result,status){
+ clearTimeout(keysTimer);keysEl.classList.remove('fading');
+ if(!keys.length){keysEl.hidden=true;return}
+ keysEl.replaceChildren(...keys.map(k=>{const el=document.createElement('kbd');el.textContent=k;return el}));
+ if(result){const r=document.createElement('span');r.textContent=(status==="bad"?"✗ ":"→ ")+result;if(status==="bad")r.className="bad";keysEl.append(r)}
+ keysEl.hidden=false;
+ if(status)keysTimer=setTimeout(()=>{keysEl.classList.add('fading');keysTimer=setTimeout(()=>{keysEl.hidden=true},300)},1400)}
 let pending=[];
 const tokenOf=e=>({" ":"SPC","Enter":"RET"})[e.key]??e.key;
 function reset(){pending=[];showWhichKey("")}
@@ -453,29 +524,39 @@ addEventListener('keydown',e=>{
  if(e.metaKey&&e.key.toLowerCase()==="g"&&searchWords().length){e.preventDefault();nextMatch(e.shiftKey?-1:1);return}
  const cancel=e.key==="Escape"||(e.ctrlKey&&e.key==="g");
  // Handled here, so a fullscreen app window doesn't also take Esc as "leave fullscreen".
- if(cancel){e.preventDefault();reset();idle();if(document.activeElement===find||document.activeElement===projectSelect)document.activeElement.blur();return}
+ if(cancel){e.preventDefault();clearTimeout(ringTimer);reset();idle();echo([]);if(document.activeElement===find||document.activeElement===projectSelect)document.activeElement.blur();return}
  if(ui.mode==="list"){
   const step={j:1,ArrowDown:1,k:-1,ArrowUp:-1}[e.key];if(!step)return;
   e.preventDefault();const bs=[...list.querySelectorAll('button')],i=bs.indexOf(document.activeElement);
   bs[Math.max(0,Math.min(bs.length-1,i+step))]?.focus();return}
+ if(ui.mode==="pie"){
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  const i=SLICES.findIndex(s=>s.hotkey===e.key.toLowerCase());
+  if(i>=0){e.preventDefault();const t=tickets[ui.key];echo([e.key],SLICES[i].name,SLICES[i].enabled(t)?"done":"bad");pick(i)}
+  return}
  if(ui.mode==="ring"){
   if(e.metaKey||e.ctrlKey||e.altKey)return;
   e.preventDefault();
-  const g=MENU.find(g=>g.key===ui.group);
-  if(e.key==="Backspace"){g?show({...ui,group:null,hi:null}):idle();return}
-  if(!g&&e.key===" "){idle();jump();return}
-  if(!g&&e.key==="y"){idle();focusTicket(document.querySelector('.yours .card'));return}
+  const g=MENU.find(g=>g.key===ui.group),typed=ui.typed??["SPC"];
+  if(e.key==="Backspace"){if(g){show({...ui,group:null,hi:null,typed:["SPC"]});echo(["SPC"])}else{clearTimeout(ringTimer);idle();echo([])}return}
+  if(!g&&e.key===" "){clearTimeout(ringTimer);idle();echo(["SPC","SPC"],"search","done");jump();return}
+  if(!g&&e.key==="y"){clearTimeout(ringTimer);idle();echo(["SPC","y"],"yours","done");focusTicket(document.querySelector('.yours .card'));return}
   // In a group, its own letters win (so SPC a a is agent, then claude); other group letters switch group.
-  const action=g?.actions.find(a=>a.key===e.key),next=MENU.find(m=>m.key===e.key);
-  if(action)choose(action);else if(next)show({...ui,group:next.key,hi:null});else toast(`${e.key} isn't in this menu`);
+  const action=g?.actions.find(a=>a.key===e.key),next=MENU.find(m=>m.key===e.key),k=tokenOf(e);
+  if(action){const t=tickets[ui.key]??null;clearTimeout(ringTimer);echo([...typed,k],label(action.name,t),action.enabled(t)?"done":"bad");choose(action)}
+  else if(next){show({...ui,group:next.key,hi:null,typed:["SPC",next.key]});echo(["SPC",next.key])}
+  else echo([...typed,k],"not in this menu","bad");
   return}
  if(ui.mode!=="idle"||e.metaKey||e.ctrlKey||e.altKey||e.target.matches?.('input,select'))return;
  if(e.key.length>1&&!["Enter"].includes(e.key))return;
  const seq=[...pending,tokenOf(e)].join(" ");
  const hit=BINDINGS.find(([s])=>s===seq);
- if(hit){e.preventDefault();reset();hit[2]();return}
- if(BINDINGS.some(([s])=>s.startsWith(seq+" "))){e.preventDefault();pending=seq.split(" ");showWhichKey(seq);return}
- if(pending.length){e.preventDefault();toast(`${seq} is undefined`)}
+ if(hit){e.preventDefault();reset();
+  // SPC starts a sequence in the ring, so the echo stays open rather than reporting a result.
+  if(seq==="SPC"){echo(["SPC"]);hit[2]();return}
+  echo(seq.split(" "),hit[1],"done");hit[2]();return}
+ if(BINDINGS.some(([s])=>s.startsWith(seq+" "))){e.preventDefault();pending=seq.split(" ");showWhichKey(seq);echo(pending);return}
+ if(pending.length){e.preventDefault();echo(seq.split(" "),"undefined","bad")}
  reset()});
 graph.addEventListener('click',e=>{const card=e.target.closest('.card');if(card&&!e.detail)openAt(card)});
 }</script>
