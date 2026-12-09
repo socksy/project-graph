@@ -222,8 +222,9 @@
     (when-not (zero? exit) (throw (ex-info (str "dot: " err) {})))
     (subs out (str/index-of out "<svg"))))
 
-(defn- client-node [{:keys [key kind title url pr sessions todoist-id repo-dir branch]}]
-  {:key key :kind kind :title title :url url
+(defn- client-node [{:keys [key kind title description url state owner mine? pr sessions todoist-id repo-dir branch]}]
+  {:key key :kind kind :title title :description description :url url
+   :state (g/state-names state) :owner (if mine? "you" owner)
    :pr (when pr (select-keys pr [:url :number :state]))
    :sessions (mapv (fn [s] {:id (:id s) :start (:start s) :end (:end s) :title (or (:title s) (:name s))}) sessions)
    :todoist (when todoist-id (str "https://app.todoist.com/app/task/" todoist-id))
