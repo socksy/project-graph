@@ -263,7 +263,7 @@ function ringSvg(t,group,hi){
    `<text class="s${cls==" off"?cls:""}" x="${x.toFixed(1)}" y="${(y+16).toFixed(1)}">${esc(label(a.sub,t)??"")}</text>`)}
  const n=t?.sessions.length??0;
  out.push(`<circle class="hub" r="${HUB-4}"/><text class="t" y="-6">${esc(t?(t.kind==="pr"?"#"+t.pr.number:t.key):"project")}</text>`,
-  `<text class="s" y="10">${t?`hold: ${n} session${n===1?"":"s"}`:"no ticket"}</text>`);
+  `<text class="s" y="10">${t?`${n} session${n===1?"":"s"}`:"no ticket"}</text>`);
  return out.join("")}
 
 // The menu is one value: idle, the click pie, the keyboard ring (for a ticket or the project), or a ticket's session list.
