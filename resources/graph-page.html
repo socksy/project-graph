@@ -255,7 +255,7 @@ const label=(v,t)=>typeof v==="function"?v(t):v;
 // neighbours apart, never past each other. Computed once for every letter the rings use.
 const WRAP="qwertyuiop"+"hjkl"+"mnbvcxz"+"gfdsa",GAP=30,RAD=Math.PI/180;
 const KEY_ANGLE=(()=>{
- const keys=[...new Set([...MENU,...GO].flatMap(g=>[g.key,...(g.actions??[]).map(a=>a.key)]))];
+ const keys=[...new Set(Object.values(RINGS).flat().flatMap(g=>[g.key,...(g.actions??[]).map(a=>a.key)]))];
  const natural=k=>(270+(WRAP.indexOf(k)-4.5)*360/WRAP.length+360)%360;
  const order=keys.sort((a,b)=>natural(a)-natural(b)),at=order.map(natural);
  for(let pass=0;pass<500;pass++){let moved=false;
@@ -272,13 +272,13 @@ const spot=(k,r)=>[Math.cos(KEY_ANGLE[k]*RAD)*r,Math.sin(KEY_ANGLE[k]*RAD)*r];
 function hitAt(dx,dy,menu,group){
  const r=Math.hypot(dx,dy),a=(Math.atan2(dy,dx)/RAD+360)%360,near=items=>items.find(i=>angleGap(a,KEY_ANGLE[i.key])<=GAP/2);
  if(r<HUB)return {hub:true};
- if(r<=INNER[1]+3)return {group:near(menu)?.key};
+ if(r<=INNER[1]+3)return {group:near(menu)};
  const g=menu.find(g=>g.key===group);
  return g?.actions&&r<=OUTER[1]+60?{action:near(g.actions)}:{};}
 
 function ringSvg(t,menu,group,hi){
  const out=[];
- for(const g of menu){const on=g.key===group,c=KEY_ANGLE[g.key],cls=on?" on":"",[x,y]=spot(g.key,86);
+ for(const g of menu){const on=g.key===group,c=KEY_ANGLE[g.key],cls=on?" on":g.run&&!g.enabled(t)?" off":"",[x,y]=spot(g.key,86);
   out.push(`<path class="w grp${cls}" d="${arc(INNER[0],INNER[1],c-GAP/2+1,c+GAP/2-1)}"/>`,
    `<text class="k${cls}" x="${x.toFixed(1)}" y="${(y-6).toFixed(1)}">${g.key}</text><text class="${cls}" x="${x.toFixed(1)}" y="${(y+10).toFixed(1)}">${esc(g.name)}</text>`)}
  for(const a of menu.find(g=>g.key===group)?.actions??[]){
@@ -307,7 +307,7 @@ function show(next){
  palette.hidden=ui.mode!=="palette";
  if(prev.mode==="palette"&&ui.mode!=="palette")prev.el?.focus({preventScroll:true});
  if(ui.mode==="palette"){
-  const cs=paletteMatches();ui.sel=Math.max(0,Math.min(cs.length-1,ui.sel));
+  const cs=paletteMatches();
   paletteList.innerHTML=cs.map((c,i)=>`<button data-i="${i}" class="${i===ui.sel?"sel":""}${c.enabled(t)?"":" off"}">${esc(c.name)}<small>${esc(c.keys.join(" · "))}</small></button>`).join("")||`<p class="none">No command matches</p>`;
   paletteList.querySelector('.sel')?.scrollIntoView({block:"nearest"})}
  highlight(ui.mode==="ring"&&!ui.visible?null:ui.key);
@@ -325,9 +325,9 @@ const idle=()=>show({mode:"idle"});
 const palette=document.getElementById('palette'),paletteInput=document.getElementById('palette-input'),paletteList=document.getElementById('palette-list');
 const paletteMatches=()=>{const words=paletteInput.value.toLowerCase().split(/[\s-]+/).filter(Boolean);return COMMANDS.filter(c=>words.every(w=>c.name.includes(w)))};
 function openPalette(){paletteInput.value="";const el=current();show({mode:"palette",key:el&&keyOf(el),el,sel:0});paletteInput.focus()}
-function runCommand(c){if(!c)return;const t=tickets[ui.key]??null;
- if(!c.enabled(t)){toast(`${c.name} doesn't apply ${t?"to "+t.key:"without a ticket"}`);return}
- idle();echo(["SPC","SPC"],c.name,"done");c.run(t)}
+function runCommand(c){if(!c)return;
+ if(c.enabled(tickets[ui.key]??null))echo(["SPC","SPC"],c.name,"done");
+ choose(c)}
 paletteInput.addEventListener('input',()=>show({...ui,sel:0}));
 paletteList.addEventListener('click',e=>{const b=e.target.closest('button');if(b)runCommand(paletteMatches()[+b.dataset.i])});
 // Menu positions are page coordinates, so the menu stays with its ticket when the page scrolls.
@@ -363,7 +363,8 @@ addEventListener('pointerdown',e=>{
  const key=ticketAt(e);
  switch(ui.mode){
   case "list":if(!list.contains(e.target))idle();return;
-  case "palette":if(!palette.contains(e.target)){e.preventDefault();idle()}return;
+  // Inside the palette, only the input and the list's scrollbar take the pointer, so typing keeps going to the input.
+  case "palette":if(e.target!==paletteInput&&e.target!==paletteList)e.preventDefault();if(!palette.contains(e.target))idle();return;
   case "pie":{const dx=e.pageX-ui.x,dy=e.pageY-ui.y;
    if(Math.hypot(dx,dy)<=RIM){
     e.preventDefault();const i=sliceAt(dx,dy);
@@ -378,7 +379,7 @@ addEventListener('pointerdown',e=>{
     // The centre needs a hold to open the session list; a quick click there just closes the menu.
     if(ui.key)holdTimer=setTimeout(()=>{holdTimer=null;listArmed=false;sessionsFor(tickets[ui.key])},HOLD_MS);else idle();
     return}
-   if(hit.group){e.preventDefault();const m=RINGS[ui.leader].find(m=>m.key===hit.group);m.run?choose(m):show({...ui,group:hit.group,hi:null});return}
+   if(hit.group){e.preventDefault();hit.group.run?choose(hit.group):show({...ui,group:hit.group.key,hi:null});return}
    if(hit.action){e.preventDefault();choose(hit.action);return}
    // A click anywhere else only closes the ring, selecting the ticket it lands on, if any.
    e.preventDefault();idle();if(key)e.target.closest("g.node,.card").focus({preventScroll:true});return}
@@ -393,7 +394,7 @@ addEventListener('pointermove',e=>{
  if(ui.mode!=="ring")return;
  const hit=ringHit(e);
  // Passing over a group opens its actions; passing over an action marks it.
- if(hit.group&&hit.group!==ui.group)show({...ui,group:hit.group,hi:null});
+ if(hit.group?.actions&&hit.group.key!==ui.group)show({...ui,group:hit.group.key,hi:null});
  else if((hit.action??null)!==ui.hi&&!hit.group)show({...ui,hi:hit.action??null})});
 const HOLD_MS=200;
 let holdTimer=null,listArmed=true;
@@ -589,7 +590,7 @@ const COMMANDS=(()=>{
 const whichKey=document.getElementById('whichkey');
 function showAllKeys(){
  whichKey.hidden=false;
- whichKey.innerHTML=[...COMMANDS.map(c=>[c.keys.join(" / "),c.name]),["⌫","back a level in the SPC menu"],["v r e t g l d","in the click menu"],["Esc / C-g","cancel"]]
+ whichKey.innerHTML=[...COMMANDS.map(c=>[c.keys.join(" / "),c.name]),["⌫","back a level in the SPC menu"],[SLICES.map(s=>s.hotkey).join(" "),"in the click menu"],["Esc / C-g","cancel"]]
   .map(([k,l])=>`<span><kbd>${esc(k)}</kbd> ${esc(l)}</span>`).join("")}
 // Bottom-left echo of the keys typed, so a typo is visible: the keys so far while a sequence is open,
 // then what they did, or that they did nothing.
@@ -615,7 +616,7 @@ addEventListener('keydown',e=>{
   bs[Math.max(0,Math.min(bs.length-1,i+step))]?.focus();return}
  if(ui.mode==="palette"){
   const step={ArrowDown:1,ArrowUp:-1}[e.key]??(e.ctrlKey?{n:1,p:-1}[e.key]:null);
-  if(step){e.preventDefault();show({...ui,sel:ui.sel+step});return}
+  if(step){e.preventDefault();show({...ui,sel:Math.max(0,Math.min(paletteMatches().length-1,ui.sel+step))});return}
   if(e.key==="Enter"){e.preventDefault();runCommand(paletteMatches()[ui.sel])}
   return}
  if(ui.mode==="pie"){
@@ -631,21 +632,21 @@ addEventListener('keydown',e=>{
   if(e.key==="Backspace"){if(g){show({...ui,group:null,hi:null,typed:[ui.leader]});echo([ui.leader])}else{clearTimeout(ringTimer);idle();echo([])}return}
   // After a refused key, SPC starts the sequence again, so retyping SPC o l from habit still works.
   if(!g&&ui.leader==="SPC"&&typed.length>1&&e.key===" "){show({...ui,typed:["SPC"]});echo(["SPC"]);return}
-  const top=!g&&ui.leader==="SPC"&&BINDINGS.find(([s])=>s==="SPC "+tokenOf(e));
+  const top=!g&&BINDINGS.find(([s])=>s===ui.leader+" "+tokenOf(e));
   if(top){clearTimeout(ringTimer);idle();echo(top[0].split(" "),top[1],"done");top[2]();return}
   // In a group, its own letters win (so SPC a a is agent, then claude); other group letters switch group.
   const action=g?.actions?.find(a=>a.key===e.key),next=menu.find(m=>m.key===e.key),k=tokenOf(e),t=tickets[ui.key]??null;
   // A key that can't do anything here, unknown or greyed out, shakes the ring and goes back to its middle.
   const refuse=why=>{show({...ui,group:null,hi:null,typed:[...typed,k]});echo([...typed,k],why,"bad");
    if(!calm.matches)ringEl.animate([0,-8,7,-5,3,0].map(x=>({transform:`translateX(${x}px) scale(${ui.scale})`})),{duration:280,easing:"ease-out"})};
-  if(action&&!action.enabled(t))refuse(`${action.cmd} doesn't apply ${t?"to "+t.key:"without a ticket"}`);
-  else if(action){clearTimeout(ringTimer);echo([...typed,k],action.cmd,"done");choose(action)}
-  else if(next?.run){clearTimeout(ringTimer);echo([...typed,k],next.cmd,"done");choose(next)}
-  else if(next){show({...ui,group:next.key,hi:null,typed:["SPC",next.key]});echo(["SPC",next.key])}
+  const cmd=action??(next?.run?next:null);
+  if(cmd&&!cmd.enabled(t))refuse(`${cmd.cmd} doesn't apply ${t?"to "+t.key:"without a ticket"}`);
+  else if(cmd){clearTimeout(ringTimer);echo([...typed,k],cmd.cmd,"done");choose(cmd)}
+  else if(next){show({...ui,group:next.key,hi:null,typed:[ui.leader,next.key]});echo([ui.leader,next.key])}
   else if(e.key!=="Shift")refuse("not in this menu");
   return}
  if(ui.mode!=="idle"||e.metaKey||e.ctrlKey||e.altKey||e.target.matches?.('input,select'))return;
- if(e.key.length>1&&!["Enter"].includes(e.key))return;
+ if(e.key.length>1&&e.key!=="Enter")return;
  reset();
  const hit=BINDINGS.find(([s])=>s===tokenOf(e));
  // A binding that opens the ring echoes its own keys, replacing this.
