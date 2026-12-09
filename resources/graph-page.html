@@ -585,6 +585,7 @@ addEventListener('keydown',e=>{
   bs[Math.max(0,Math.min(bs.length-1,i+step))]?.focus();return}
  if(ui.mode==="pie"){
   if(e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.key===" "){e.preventDefault();echo(["SPC"]);openRing(ui.key);return}
   const i=SLICES.findIndex(s=>s.hotkey===e.key.toLowerCase());
   if(i>=0){e.preventDefault();const t=tickets[ui.key];echo([e.key],SLICES[i].name,SLICES[i].enabled(t)?"done":"bad");pick(i)}
   return}
