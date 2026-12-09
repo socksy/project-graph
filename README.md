@@ -25,7 +25,7 @@ cp config.edn.example config.edn     # optional
 nix run . -- --open
 ```
 
-`bb app` builds `dist/ProjectGraph.app` on macOS, a [Pake](https://github.com/tw93/Pake) window on the page. Opening it starts the server (unless one is already running) and quitting it stops it.
+`bb app` builds the desktop app with [Tauri](https://tauri.app) (`src-tauri/`). Opening it starts the server, unless one is already running, and quitting it stops it. Links open in your browser. On macOS the app lands in `src-tauri/target/release/bundle/macos/`.
 
 `nix run .` brings babashka, the `gh` CLI and Graphviz; `nix develop` gives a shell with them. You also need `gh auth login` done once, Ghostty for launching sessions, and Claude Code.
 

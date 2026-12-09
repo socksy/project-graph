@@ -17,7 +17,8 @@
         };
       });
       devShells = forAllSystems (pkgs: {
-        default = pkgs.mkShell { packages = deps pkgs; };
+        # The Rust side builds the desktop app (bb app).
+        default = pkgs.mkShell { packages = deps pkgs ++ [ pkgs.rustc pkgs.cargo pkgs.cargo-tauri ]; };
       });
     };
 }

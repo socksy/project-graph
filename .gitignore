@@ -1,5 +1,6 @@
-dist/
 secrets.edn
 config.edn
 .lsp/
 .clj-kondo/.cache/
+src-tauri/target/
+server.log
