@@ -348,7 +348,11 @@ addEventListener('pointerdown',e=>{
    if(hit.action){e.preventDefault();choose(hit.action);return}
    if(!key){idle();return}}
   }
- if(key&&tickets[key]){e.preventDefault();openPie(key,e.clientX,e.clientY,{x:e.pageX,y:e.pageY},e.target.closest('g.node,.card'))}},true);
+ if(key&&tickets[key]){
+  e.preventDefault();
+  // The clicked ticket becomes the keyboard's too, so hjkl, SPC and K carry on from it.
+  const el=e.target.closest('g.node,.card');el.focus({preventScroll:true});
+  openPie(key,e.clientX,e.clientY,{x:e.pageX,y:e.pageY},el)}},true);
 addEventListener('pointermove',e=>{
  if(ui.mode==="pie"){const hi=sliceAt(e.pageX-ui.x,e.pageY-ui.y);if(hi!==ui.hi)show({...ui,hi});return}
  if(ui.mode!=="ring")return;
