@@ -269,7 +269,8 @@ function ringSvg(t,group,hi){
 // The menu is one value: idle, the click pie, the keyboard ring (for a ticket or the project), or a ticket's session list.
 const ringEl=document.getElementById('ring'),ringBody=document.getElementById('ring-body'),pie=document.getElementById('pie'),list=document.getElementById('list');
 let ui={mode:"idle"};
-const menuScale=()=>Math.min(1,(innerWidth-16)/(SIZE*2),(innerHeight-16)/(SIZE*2));
+const RING_ZOOM=1.3;
+const menuScale=()=>Math.min(RING_ZOOM,(innerWidth-16)/(SIZE*2),(innerHeight-16)/(SIZE*2));
 function show(next){
  ui=next;
  const t=tickets[ui.key]??null;
