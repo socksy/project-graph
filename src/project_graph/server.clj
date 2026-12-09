@@ -214,10 +214,7 @@
 
 (def ^:private dot-bin
   (delay (or (some-> (fs/which "dot") str)
-             (let [{:keys [exit out]} (p/shell {:out :string :continue true}
-                                               "nix" "build" "--no-link" "--print-out-paths" "nixpkgs#graphviz")]
-               (when (zero? exit) (str (str/trim (last (str/split-lines out))) "/bin/dot")))
-             (throw (ex-info "Graphviz not found: install it or make nix available" {})))))
+             (throw (ex-info "Graphviz not found: run through the nix flake (nix run, or nix develop)" {})))))
 
 (defn- svg [dot-src]
   (let [{:keys [exit out err]} (p/shell {:in dot-src :out :string :err :string :continue true} @dot-bin "-Tsvg")]
@@ -439,32 +436,3 @@
       (println "Project graph at" url)
       (when (:open opts) (p/shell {:continue true} (if (fs/which "open") "open" "xdg-open") url)))
     @(promise)))
-
-;; Login agent
-
-(def ^:private agent-label "local.project-graph")
-
-(defn- agent-plist [repo-dir log-file]
-  (str "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-       "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-       "<plist version=\"1.0\"><dict>\n"
-       "<key>Label</key><string>" agent-label "</string>\n"
-       ;; A login shell so bb, gh and nix are on PATH as they are in a terminal
-       "<key>ProgramArguments</key><array><string>/bin/zsh</string><string>-lc</string>"
-       "<string>cd " (esc-html (g/sh-quote repo-dir)) " &amp;&amp; exec bb graph</string></array>\n"
-       "<key>RunAtLoad</key><true/>\n"
-       "<key>KeepAlive</key><true/>\n"
-       "<key>StandardOutPath</key><string>" (esc-html log-file) "</string>\n"
-       "<key>StandardErrorPath</key><string>" (esc-html log-file) "</string>\n"
-       "</dict></plist>\n"))
-
-(defn install-agent!
-  "Keeps `bb graph` running from login, so the desktop app always has a server to talk to."
-  [& _]
-  (let [plist (str (fs/home) "/Library/LaunchAgents/" agent-label ".plist")
-        log-file (str (fs/home) "/Library/Logs/project-graph.log")
-        domain (str "gui/" (str/trim (:out (p/shell {:out :string} "id" "-u"))))]
-    (spit plist (agent-plist (str (fs/cwd)) log-file))
-    (p/shell {:continue true :err :string} "launchctl" "bootout" (str domain "/" agent-label))
-    (p/shell "launchctl" "bootstrap" domain plist)
-    (println "Installed" plist "- logs in" log-file)))
