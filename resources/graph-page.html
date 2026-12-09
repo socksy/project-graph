@@ -638,12 +638,15 @@ addEventListener('keydown',e=>{
   const top=!g&&BINDINGS.find(([s])=>s==="SPC "+tokenOf(e));
   if(top){clearTimeout(ringTimer);idle();echo(top[0].split(" "),top[1],"done");top[2]();return}
   // In a group, its own letters win (so SPC a a is agent, then claude); other group letters switch group.
-  const action=g?.actions?.find(a=>a.key===e.key),next=MENU.find(m=>m.key===e.key),k=tokenOf(e);
-  if(action){const t=tickets[ui.key]??null;clearTimeout(ringTimer);echo([...typed,k],action.cmd,action.enabled(t)?"done":"bad");choose(action)}
+  const action=g?.actions?.find(a=>a.key===e.key),next=MENU.find(m=>m.key===e.key),k=tokenOf(e),t=tickets[ui.key]??null;
+  // A key that can't do anything here, unknown or greyed out, shakes the ring and goes back to its middle.
+  const refuse=why=>{show({...ui,group:null,hi:null,typed:["SPC"]});echo([...typed,k],why,"bad");
+   if(!calm.matches)ringEl.animate([0,-8,7,-5,3,0].map(x=>({transform:`translateX(${x}px) scale(${ui.scale})`})),{duration:280,easing:"ease-out"})};
+  if(action&&!action.enabled(t))refuse(`${action.cmd} doesn't apply ${t?"to "+t.key:"without a ticket"}`);
+  else if(action){clearTimeout(ringTimer);echo([...typed,k],action.cmd,"done");choose(action)}
   else if(next?.run){clearTimeout(ringTimer);echo([...typed,k],next.cmd,"done");choose(next)}
   else if(next){show({...ui,group:next.key,hi:null,typed:["SPC",next.key]});echo(["SPC",next.key])}
-  else if(e.key!=="Shift"){show({...ui,group:null,hi:null,typed:["SPC"]});echo([...typed,k],"not in this menu","bad");
-   if(!calm.matches)ringEl.animate([0,-8,7,-5,3,0].map(x=>({transform:`translateX(${x}px) scale(${ui.scale})`})),{duration:280,easing:"ease-out"})}
+  else if(e.key!=="Shift")refuse("not in this menu");
   return}
  if(ui.mode!=="idle"||e.metaKey||e.ctrlKey||e.altKey||e.target.matches?.('input,select'))return;
  if(e.key.length>1&&!["Enter"].includes(e.key))return;
