@@ -260,7 +260,7 @@
         lanes (for [[label ts] [["Ready to work on" ready] ["Blocked" blocked] ["Waiting on your review" reviews]]
                     :when (seq ts)]
                 (lane-html m {:with-state? true} label ts))]
-    (str "<section class=\"ms yours\"><h2>Yours</h2>"
+    (str "<section class=\"ms yours\"><h2>Mine</h2>"
          (if (seq lanes) (str/join lanes) "<p class=\"empty\">Nothing assigned to you or waiting on your review in this project.</p>")
          "</section>")))
 
