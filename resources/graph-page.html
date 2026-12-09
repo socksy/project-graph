@@ -189,16 +189,19 @@ function when(s){const end=new Date(s.end),mins=Math.round((end-new Date(s.start
  return `${end.toLocaleDateString(undefined,{month:"short",day:"numeric"})} ${end.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"})} · ${mins<60?mins+" min":Math.floor(mins/60)+" h "+mins%60+" min"}`}
 
 // The click menu: six fixed slices round the ticket.
+// Seven slices, Resume straight up, the rest clockwise from it.
+const SPAN=360/7,at=i=>-90+i*SPAN;
 const SLICES=[
- {name:"Review",hotkey:"v",angle:-150,enabled:t=>t.pr&&!["merged","closed"].includes(t.pr.state),sub:()=>"/simpler-review",run:t=>act("review",t.key)},
- {name:"Resume",hotkey:"r",angle:-90,enabled:t=>t.sessions.length||t.canStart,label:t=>t.sessions.length?"Resume":"Start",sub:t=>t.sessions.length?`latest ${day(latest(t))}`:"new session",
+ {name:"Resume",hotkey:"r",angle:at(0),enabled:t=>t.sessions.length||t.canStart,label:t=>t.sessions.length?"Resume":"Start",sub:t=>t.sessions.length?`latest ${day(latest(t))}`:"new session",
   run:t=>t.sessions.length?act("resume",t.key,latest(t).id):act("start",t.key)},
- {name:"Explain",hotkey:"e",angle:-30,enabled:t=>t.pr,sub:()=>"/grok",run:t=>act("explain",t.key)},
- {name:"Todoist",hotkey:"t",angle:30,enabled:t=>t.todoist,sub:t=>t.todoist?"task":"no task",run:t=>go(t.todoist)},
- {name:"GitHub",hotkey:"g",angle:90,enabled:t=>t.pr,sub:t=>t.pr?`#${t.pr.number} ${t.pr.state}`:"no PR",run:t=>go(t.pr.url)},
- {name:"Linear",hotkey:"l",angle:150,enabled:t=>t.kind==="issue",sub:t=>t.kind==="issue"?t.key:"no issue",run:t=>go(t.url)}];
+ {name:"Explain",hotkey:"e",angle:at(1),enabled:t=>t.pr,sub:()=>"/grok",run:t=>act("explain",t.key)},
+ {name:"Todoist",hotkey:"t",angle:at(2),enabled:t=>t.todoist,sub:t=>t.todoist?"task":"no task",run:t=>go(t.todoist)},
+ {name:"GitHub",hotkey:"g",angle:at(3),enabled:t=>t.pr,sub:t=>t.pr?`#${t.pr.number} ${t.pr.state}`:"no PR",run:t=>go(t.pr.url)},
+ {name:"Linear",hotkey:"l",angle:at(4),enabled:t=>t.kind==="issue",sub:t=>t.kind==="issue"?t.key:"no issue",run:t=>go(t.url)},
+ {name:"Details",hotkey:"d",angle:at(5),enabled:()=>true,sub:()=>"description",run:(t,el)=>el&&showPeek(el)},
+ {name:"Review",hotkey:"v",angle:at(6),enabled:t=>t.pr&&!["merged","closed"].includes(t.pr.state),sub:()=>"/simpler-review",run:t=>act("review",t.key)}];
 const RIM=140;
-function wedge(c){const a0=(c-30)*RAD+.025,a1=(c+30)*RAD-.025,p=(a,r)=>`${(Math.cos(a)*r).toFixed(1)} ${(Math.sin(a)*r).toFixed(1)}`;return `M${p(a0,HUB)}L${p(a0,RIM)}A${RIM} ${RIM} 0 0 1 ${p(a1,RIM)}L${p(a1,HUB)}A${HUB} ${HUB} 0 0 0 ${p(a0,HUB)}Z`}
+function wedge(c){const a0=(c-SPAN/2)*RAD+.025,a1=(c+SPAN/2)*RAD-.025,p=(a,r)=>`${(Math.cos(a)*r).toFixed(1)} ${(Math.sin(a)*r).toFixed(1)}`;return `M${p(a0,HUB)}L${p(a0,RIM)}A${RIM} ${RIM} 0 0 1 ${p(a1,RIM)}L${p(a1,HUB)}A${HUB} ${HUB} 0 0 0 ${p(a0,HUB)}Z`}
 function sliceAt(dx,dy){if(Math.hypot(dx,dy)<HUB)return -1;const a=Math.atan2(dy,dx)/RAD;let best=0,bd=999;SLICES.forEach((s,i)=>{const d=Math.abs(((a-s.angle+540)%360)-180);if(d<bd){bd=d;best=i}});return best}
 const pieBody=document.getElementById('pie-body');
 function pieSvg(t,hi){const n=t.sessions.length;
@@ -311,12 +314,12 @@ function openRing(key){
   if(ui.mode!=="ring")return;
   show({...ui,visible:true});
   if(!calm.matches)ringEl.animate([{opacity:0,transform:`scale(${s*.75})`},{opacity:1,transform:`scale(${s})`}],{duration:260,easing:"cubic-bezier(.34,1.7,.6,1)"})},RING_DELAY_MS)}
-function openPie(key,x,y,drag){
- show({mode:"pie",key,hi:-1,drag,clickX:x+scrollX,clickY:y+scrollY,
+function openPie(key,x,y,drag,el){
+ show({mode:"pie",key,el,hi:-1,drag,clickX:x+scrollX,clickY:y+scrollY,
   x:Math.max(145,Math.min(x,innerWidth-145))+scrollX,y:Math.max(145,Math.min(y,innerHeight-145))+scrollY});
  // Every pie, including one replacing an open pie, opens with a small bounce.
  if(!calm.matches)pie.animate([{opacity:0,transform:"scale(.75)"},{opacity:1,transform:"none"}],{duration:260,easing:"cubic-bezier(.34,1.7,.6,1)"})}
-function pick(i){const t=tickets[ui.key],s=SLICES[i];if(!s.enabled(t)){toast(`${s.name} doesn't apply to ${t.key}`);return}idle();s.run(t)}
+function pick(i){const t=tickets[ui.key],s=SLICES[i],el=ui.el;if(!s.enabled(t)){toast(`${s.name} doesn't apply to ${t.key}`);return}idle();s.run(t,el)}
 function choose(a){const t=tickets[ui.key]??null;
  if(!a.enabled(t)){toast(`${label(a.name,t)} doesn't apply ${t?"to "+t.key:"without a ticket"}`);return}
  idle();a.run(t)}
@@ -345,7 +348,7 @@ addEventListener('pointerdown',e=>{
    if(hit.action){e.preventDefault();choose(hit.action);return}
    if(!key){idle();return}}
   }
- if(key&&tickets[key]){e.preventDefault();openPie(key,e.clientX,e.clientY,{x:e.pageX,y:e.pageY})}},true);
+ if(key&&tickets[key]){e.preventDefault();openPie(key,e.clientX,e.clientY,{x:e.pageX,y:e.pageY},e.target.closest('g.node,.card'))}},true);
 addEventListener('pointermove',e=>{
  if(ui.mode==="pie"){const hi=sliceAt(e.pageX-ui.x,e.pageY-ui.y);if(hi!==ui.hi)show({...ui,hi});return}
  if(ui.mode!=="ring")return;
@@ -372,7 +375,7 @@ list.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!lis
  if(b.hasAttribute('data-new'))act("start",t.key);else act("resume",t.key,t.sessions[+b.dataset.i].id)});
 const find=document.getElementById('find');
 const centreOf=el=>{const r=el.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]};
-const openAt=el=>openPie(keyOf(el),...centreOf(el),null);
+const openAt=el=>openPie(keyOf(el),...centreOf(el),null,el);
 // The keyboard ring for whatever is selected: the focused ticket, else the project.
 function openRingHere(){const el=current();openRing(el?keyOf(el):null)}
 // Search, vim style: every word typed must appear in a ticket's number or title. Matches stay
@@ -550,7 +553,7 @@ function showWhichKey(prefix){
 function showAllKeys(){
  const menuKeys=MENU.flatMap(g=>g.actions.map(a=>[`SPC ${g.key} ${a.key}`,`${g.name}: ${typeof a.name==="function"?"resume or start":a.name}`]));
  whichKey.hidden=false;
- whichKey.innerHTML=[...BINDINGS,["SPC SPC","search tickets"],["SPC y","yours"],...menuKeys,["⌫","back a level in the SPC menu"],["v r e t g l","in the click menu"],["Esc / C-g","cancel"]]
+ whichKey.innerHTML=[...BINDINGS,["SPC SPC","search tickets"],["SPC y","yours"],...menuKeys,["⌫","back a level in the SPC menu"],["v r e t g l d","in the click menu"],["Esc / C-g","cancel"]]
   .map(([k,l])=>`<span><kbd>${esc(k)}</kbd> ${esc(l)}</span>`).join("")}
 // Bottom-left echo of the keys typed, so a typo is visible: the keys so far while a sequence is open,
 // then what they did, or that they did nothing.
