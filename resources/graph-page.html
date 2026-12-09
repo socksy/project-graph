@@ -635,12 +635,14 @@ addEventListener('keydown',e=>{
   e.preventDefault();
   const g=MENU.find(g=>g.key===ui.group),typed=ui.typed??["SPC"];
   if(e.key==="Backspace"){if(g){show({...ui,group:null,hi:null,typed:["SPC"]});echo(["SPC"])}else{clearTimeout(ringTimer);idle();echo([])}return}
+  // After a refused key, SPC starts the sequence again, so retyping SPC o l from habit still works.
+  if(!g&&typed.length>1&&e.key===" "){show({...ui,typed:["SPC"]});echo(["SPC"]);return}
   const top=!g&&BINDINGS.find(([s])=>s==="SPC "+tokenOf(e));
   if(top){clearTimeout(ringTimer);idle();echo(top[0].split(" "),top[1],"done");top[2]();return}
   // In a group, its own letters win (so SPC a a is agent, then claude); other group letters switch group.
   const action=g?.actions?.find(a=>a.key===e.key),next=MENU.find(m=>m.key===e.key),k=tokenOf(e),t=tickets[ui.key]??null;
   // A key that can't do anything here, unknown or greyed out, shakes the ring and goes back to its middle.
-  const refuse=why=>{show({...ui,group:null,hi:null,typed:["SPC"]});echo([...typed,k],why,"bad");
+  const refuse=why=>{show({...ui,group:null,hi:null,typed:[...typed,k]});echo([...typed,k],why,"bad");
    if(!calm.matches)ringEl.animate([0,-8,7,-5,3,0].map(x=>({transform:`translateX(${x}px) scale(${ui.scale})`})),{duration:280,easing:"ease-out"})};
   if(action&&!action.enabled(t))refuse(`${action.cmd} doesn't apply ${t?"to "+t.key:"without a ticket"}`);
   else if(action){clearTimeout(ringTimer);echo([...typed,k],action.cmd,"done");choose(action)}
