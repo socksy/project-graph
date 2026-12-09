@@ -19,11 +19,13 @@
      :todoist (or (not-empty (System/getenv "todoist_api_key")) (get-in file [:todoist :api-key]))}))
 
 (defn- graph-config []
-  (merge {:port 8787
-          :code-dir (str (fs/home) "/code")
-          :philosophy-file (str (fs/home) "/code/clojure-talks/PHILOSOPHY_SYNTHESIS.md")
-          :repos {}}
-         (:graph (core/config))))
+  (let [config (core/config)]
+    (merge {:port 8787
+            :code-dir (str (fs/home) "/code")
+            :philosophy-file (str (fs/home) "/code/clojure-talks/PHILOSOPHY_SYNTHESIS.md")
+            :repos {}
+            :inbox-name (get-in config [:todoist :project-name])}
+           (:graph config))))
 
 ;; Linear
 
@@ -162,15 +164,15 @@
 
 ;; Todoist
 
-(defn- todoist-tasks! [api-key]
+(defn- todoist! [api-key]
   (let [resp (http/post "https://api.todoist.com/api/v1/sync"
                         {:headers {"Authorization" (str "Bearer " api-key)
                                    "Content-Type" "application/x-www-form-urlencoded"}
-                         :body "sync_token=*&resource_types=%5B%22items%22%5D"
+                         :body "sync_token=*&resource_types=%5B%22items%22%2C%22projects%22%5D"
                          :throw false})]
     (when (>= (:status resp) 400)
       (throw (ex-info (str "Todoist: " (:status resp)) {})))
-    (:items (json/parse-string (:body resp) true))))
+    (select-keys (json/parse-string (:body resp) true) [:items :projects])))
 
 ;; Assembling
 
@@ -192,7 +194,7 @@
   (let [{:keys [project milestones issues]} (project! linear project-id)
         pr-urls (->> issues (mapcat #(-> % :attachments :nodes)) (map :url) (filter g/pr-url?) distinct)
         gh (future (attempt "GitHub" #(github! pr-urls) {:prs {} :review-request-urls []}))
-        tasks (future (if todoist (attempt "Todoist" #(todoist-tasks! todoist) []) {:value []}))
+        todo (future (if todoist (attempt "Todoist" #(todoist! todoist) {}) {:value {}}))
         sessions (future (sessions!))
         {:keys [prs review-request-urls]} (:value @gh)]
     (assoc (g/model {:project project
@@ -202,10 +204,12 @@
                      :review-request-urls review-request-urls
                      :sessions @sessions
                      :launches (launches!)
-                     :todoist-tasks (:value @tasks)
+                     :todoist-tasks (:items (:value @todo))
                      :repo-dirs (repo-dirs cfg (distinct (keep :repo (vals prs))))
                      :now (System/currentTimeMillis)})
-           :warnings (vec (keep :warning [@gh @tasks]))
+           :todoist-inbox (some->> (core/find-project-id (:projects (:value @todo)) (:inbox-name cfg))
+                                  (str "https://app.todoist.com/app/project/"))
+           :warnings (vec (keep :warning [@gh @todo]))
            :loaded-at (System/currentTimeMillis))))
 
 ;; Page
@@ -328,6 +332,7 @@
 (defn- page [{:keys [project nodes warnings] :as m} projects token]
   (let [data (json/generate-string {:token token
                                     :project (:id project)
+                                    :inbox (:todoist-inbox m)
                                     :burnup (select-keys (g/progress m (java.time.LocalDate/now)) [:weeks :target])
                                     :nodes (into {} (map (fn [[k n]] [k (client-node n)]) nodes))})
         values {"TITLE" (esc-html (:name project))
