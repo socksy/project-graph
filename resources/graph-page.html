@@ -336,7 +336,7 @@ const calm=matchMedia('(prefers-reduced-motion: reduce)');
 // flashes a menu; typing on regardless works the same whether it's showing yet or not.
 const RING_DELAY_MS=400;
 let ringTimer=null;
-function openRing(key,leader="SPC"){
+function openRing(key,leader="SPC",delay=RING_DELAY_MS){
  const s=menuScale(),typed=[leader];
  clearTimeout(ringTimer);
  show({mode:"ring",key,leader,group:null,hi:null,drag:null,scale:s,visible:false,typed,x:innerWidth/2+scrollX,y:innerHeight/2+scrollY});
@@ -344,7 +344,7 @@ function openRing(key,leader="SPC"){
  ringTimer=setTimeout(()=>{
   if(ui.mode!=="ring")return;
   show({...ui,visible:true});
-  if(!calm.matches)ringEl.animate([{opacity:0,transform:`scale(${s*.75})`},{opacity:1,transform:`scale(${s})`}],{duration:260,easing:"cubic-bezier(.34,1.7,.6,1)"})},RING_DELAY_MS)}
+  if(!calm.matches)ringEl.animate([{opacity:0,transform:`scale(${s*.75})`},{opacity:1,transform:`scale(${s})`}],{duration:260,easing:"cubic-bezier(.34,1.7,.6,1)"})},delay)}
 function openPie(key,x,y,drag,el){
  show({mode:"pie",key,el,hi:-1,drag,clickX:x+scrollX,clickY:y+scrollY,
   x:Math.max(145,Math.min(x,innerWidth-145))+scrollX,y:Math.max(145,Math.min(y,innerHeight-145))+scrollY});
@@ -621,7 +621,8 @@ addEventListener('keydown',e=>{
   return}
  if(ui.mode==="pie"){
   if(e.metaKey||e.ctrlKey||e.altKey)return;
-  if(e.key===" "){e.preventDefault();openRing(ui.key);return}
+  // A menu is already showing, so the ring replaces it without the usual pause.
+  if(e.key===" "){e.preventDefault();openRing(ui.key,"SPC",0);return}
   const i=SLICES.findIndex(s=>s.hotkey===e.key.toLowerCase());
   if(i>=0){e.preventDefault();const t=tickets[ui.key];echo([e.key],SLICES[i].cmd,SLICES[i].enabled(t)?"done":"bad");pick(i)}
   return}
