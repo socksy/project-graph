@@ -599,7 +599,8 @@ addEventListener('keydown',e=>{
   const action=g?.actions.find(a=>a.key===e.key),next=MENU.find(m=>m.key===e.key),k=tokenOf(e);
   if(action){const t=tickets[ui.key]??null;clearTimeout(ringTimer);echo([...typed,k],label(action.name,t),action.enabled(t)?"done":"bad");choose(action)}
   else if(next){show({...ui,group:next.key,hi:null,typed:["SPC",next.key]});echo(["SPC",next.key])}
-  else if(e.key!=="Shift"){show({...ui,group:null,hi:null,typed:["SPC"]});echo([...typed,k],"not in this menu","bad")}
+  else if(e.key!=="Shift"){show({...ui,group:null,hi:null,typed:["SPC"]});echo([...typed,k],"not in this menu","bad");
+   if(!calm.matches)ringEl.animate([0,-8,7,-5,3,0].map(x=>({transform:`translateX(${x}px) scale(${ui.scale})`})),{duration:280,easing:"ease-out"})}
   return}
  if(ui.mode!=="idle"||e.metaKey||e.ctrlKey||e.altKey||e.target.matches?.('input,select'))return;
  if(e.key.length>1&&!["Enter"].includes(e.key))return;
