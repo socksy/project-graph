@@ -1,0 +1,7 @@
+{:paths ["src" "resources"]
+ :tasks {graph {:doc "Serve the local project graph (--port N, --open)"
+                :requires ([project-graph.server])
+                :task (apply project-graph.server/-main *command-line-args*)}
+         graph-agent {:doc "Keep the project graph server running from login (macOS launchd)"
+                      :requires ([project-graph.server])
+                      :task (project-graph.server/install-agent!)}}}

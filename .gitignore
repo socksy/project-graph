@@ -1,0 +1,5 @@
+dist/
+secrets.edn
+config.edn
+.lsp/
+.clj-kondo/.cache/

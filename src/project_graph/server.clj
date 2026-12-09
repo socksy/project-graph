@@ -1,4 +1,4 @@
-(ns linear-todoist-sync.graph-server
+(ns project-graph.server
   (:require [babashka.cli :as cli]
             [babashka.fs :as fs]
             [babashka.http-client :as http]
@@ -7,8 +7,7 @@
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
-            [linear-todoist-sync.core :as core]
-            [linear-todoist-sync.graph :as g]
+            [project-graph.graph :as g]
             [org.httpkit.server :as server]))
 
 ;; Credentials and config
@@ -19,13 +18,12 @@
      :todoist (or (not-empty (System/getenv "todoist_api_key")) (get-in file [:todoist :api-key]))}))
 
 (defn- graph-config []
-  (let [config (core/config)]
-    (merge {:port 8787
-            :code-dir (str (fs/home) "/code")
-            :philosophy-file (str (fs/home) "/code/clojure-talks/PHILOSOPHY_SYNTHESIS.md")
-            :repos {}
-            :inbox-name (get-in config [:todoist :project-name])}
-           (:graph config))))
+  (merge {:port 8787
+          :code-dir (str (fs/home) "/code")
+          :philosophy-file (str (fs/home) "/code/clojure-talks/PHILOSOPHY_SYNTHESIS.md")
+          :repos {}
+          :inbox-name nil}
+         (when (fs/exists? "config.edn") (edn/read-string (slurp "config.edn")))))
 
 ;; Linear
 
@@ -156,7 +154,7 @@
   (spit file (str (pr-str entry) "\n") :append true))
 
 (def ^:private launches-file
-  (str (fs/xdg-state-home) "/linear-todoist-sync/launches.edn"))
+  (str (fs/xdg-state-home) "/project-graph/launches.edn"))
 
 (defn- launches! [] (read-log launches-file))
 
@@ -207,7 +205,7 @@
                      :todoist-tasks (:items (:value @todo))
                      :repo-dirs (repo-dirs cfg (distinct (keep :repo (vals prs))))
                      :now (System/currentTimeMillis)})
-           :todoist-inbox (some->> (core/find-project-id (:projects (:value @todo)) (:inbox-name cfg))
+           :todoist-inbox (some->> (:projects (:value @todo)) (filter #(= (:name %) (:inbox-name cfg))) first :id
                                   (str "https://app.todoist.com/app/project/"))
            :warnings (vec (keep :warning [@gh @todo]))
            :loaded-at (System/currentTimeMillis))))
@@ -444,7 +442,7 @@
 
 ;; Login agent
 
-(def ^:private agent-label "local.linear-todoist-sync.graph")
+(def ^:private agent-label "local.project-graph")
 
 (defn- agent-plist [repo-dir log-file]
   (str "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
@@ -464,7 +462,7 @@
   "Keeps `bb graph` running from login, so the desktop app always has a server to talk to."
   [& _]
   (let [plist (str (fs/home) "/Library/LaunchAgents/" agent-label ".plist")
-        log-file (str (fs/home) "/Library/Logs/linear-todoist-sync-graph.log")
+        log-file (str (fs/home) "/Library/Logs/project-graph.log")
         domain (str "gui/" (str/trim (:out (p/shell {:out :string} "id" "-u"))))]
     (spit plist (agent-plist (str (fs/cwd)) log-file))
     (p/shell {:continue true :err :string} "launchctl" "bootout" (str domain "/" agent-label))

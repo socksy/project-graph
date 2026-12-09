@@ -1,6 +1,5 @@
-(ns linear-todoist-sync.graph
-  (:require [clojure.string :as str]
-            [linear-todoist-sync.core :as core]))
+(ns project-graph.graph
+  (:require [clojure.string :as str]))
 
 (defn- node-state [{:keys [type name]}]
   (case type
@@ -102,8 +101,12 @@
          (sort-by :end)
          vec)))
 
+;; linear-todoist-sync writes this line into the description of each Todoist task it creates.
+(defn- linear-id [description]
+  (second (re-find #"Linear ID: ([a-f0-9-]+)" (or description ""))))
+
 (defn- todoist-task-ids [tasks]
-  (into {} (keep (fn [t] (when-let [linear-id (core/extract-issue-id (:description t))]
+  (into {} (keep (fn [t] (when-let [linear-id (linear-id (:description t))]
                            [linear-id (:id t)])))
         tasks))
 
