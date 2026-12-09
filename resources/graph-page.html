@@ -338,7 +338,8 @@ addEventListener('pointerdown',e=>{
     // The centre needs a hold to open the session list; a quick click there just closes the menu.
     if(i<0)holdTimer=setTimeout(()=>{holdTimer=null;listArmed=false;sessionsFor(tickets[ui.key])},HOLD_MS);else pick(i);
     return}
-   if(!key){idle();return}
+   // A click that only closes the menu keeps the selected ticket.
+   if(!key){e.preventDefault();idle();return}
    break}
   case "ring":{const hit=ringHit(e);
    if(hit.hub){e.preventDefault();
@@ -347,7 +348,7 @@ addEventListener('pointerdown',e=>{
     return}
    if(hit.group){e.preventDefault();show({...ui,group:hit.group,hi:null});return}
    if(hit.action){e.preventDefault();choose(hit.action);return}
-   if(!key){idle();return}}
+   if(!key){e.preventDefault();idle();return}}
   }
  if(key&&tickets[key]){
   e.preventDefault();
