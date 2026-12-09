@@ -328,6 +328,7 @@ function sessionsFor(t){if(!t.sessions.length&&!t.canStart){toast(`No sessions o
 const ringHit=e=>!ui.visible?{}:hitAt((e.pageX-ui.x)/ui.scale,(e.pageY-ui.y)/ui.scale,ui.group);
 
 addEventListener('pointerdown',e=>{
+ if(!peek.hidden&&!peek.contains(e.target))hidePeek();
  const key=ticketAt(e);
  switch(ui.mode){
   case "list":if(!list.contains(e.target))idle();return;
