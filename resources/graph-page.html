@@ -373,7 +373,8 @@ addEventListener('pointerdown',e=>{
     return}
    if(hit.group){e.preventDefault();show({...ui,group:hit.group,hi:null});return}
    if(hit.action){e.preventDefault();choose(hit.action);return}
-   if(!key){e.preventDefault();idle();return}}
+   // A click anywhere else only closes the ring, selecting the ticket it lands on, if any.
+   e.preventDefault();idle();if(key)e.target.closest("g.node,.card").focus({preventScroll:true});return}
   }
  if(key&&tickets[key]){
   e.preventDefault();
