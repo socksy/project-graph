@@ -197,23 +197,58 @@ function when(s){const end=new Date(s.end),mins=Math.round((end-new Date(s.start
  return `${end.toLocaleDateString(undefined,{month:"short",day:"numeric"})} ${end.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"})} · ${mins<60?mins+" min":Math.floor(mins/60)+" h "+mins%60+" min"}`}
 
 // The click menu: six fixed slices round the ticket.
+// Every command once: what it does and, when it needs the right ticket, whether it applies.
+// `t` is the ticket's data, or null for none. Menus and key bindings only say where each command goes.
+const CMD={
+ "agent-resume-or-start":{enabled:t=>!!t&&(t.sessions.length>0||t.canStart),run:t=>t.sessions.length?act("resume",t.key,latest(t).id):act("start",t.key)},
+ "agent-new-session":{enabled:t=>!!t?.canStart,run:t=>act("start",t.key)},
+ "agent-list-sessions":{enabled:t=>!!t&&(t.sessions.length>0||t.canStart),run:t=>sessionsFor(t)},
+ "pr-review":{enabled:t=>!!t?.pr&&!["merged","closed"].includes(t.pr.state),run:t=>act("review",t.key)},
+ "pr-explain":{enabled:t=>!!t?.pr,run:t=>act("explain",t.key)},
+ "claude-in-repo":{run:()=>act("claude")},
+ "open-ticket":{run:t=>go(t?(t.kind==="issue"?t.url:t.pr.url):document.querySelector('h1 a').href)},
+ "open-in-linear":{enabled:t=>t?.kind==="issue",run:t=>go(t.url)},
+ "open-in-github":{enabled:t=>!!t?.pr,run:t=>go(t.pr.url)},
+ "open-in-todoist":{enabled:t=>!!t?.todoist,run:t=>go(t.todoist)},
+ "open-todoist-inbox":{enabled:()=>!!data.inbox,run:()=>go(data.inbox)},
+ "show-description":{enabled:t=>!!t,run:()=>withTicket(showPeek)},
+ "toggle-description":{run:()=>togglePeek()},
+ "switch-project":{run:()=>projectSelect.focus()},
+ "refresh-project":{run:()=>refresh()},
+ "toggle-theme":{run:()=>toggleTheme()},
+ "goto-mine":{run:()=>focusTicket(document.querySelector('.yours .card'))},
+ "goto-first-ticket":{run:()=>focusTicket(navigable()[0])},
+ "goto-last-ticket":{run:()=>focusTicket(navigable().at(-1))},
+ "move-left":{run:()=>move("h")},
+ "move-down":{run:()=>move("j")},
+ "move-up":{run:()=>move("k")},
+ "move-right":{run:()=>move("l")},
+ "open-click-menu":{run:()=>withTicket(openAt)},
+ "search-tickets":{run:()=>jump()},
+ "search-next":{run:()=>nextMatch(1)},
+ "search-previous":{run:()=>nextMatch(-1)},
+ "open-command-ring":{run:()=>openRingHere()},
+ "open-go-ring":{run:()=>openRingHere("g")},
+ "execute-command":{run:()=>openPalette()},
+ "describe-bindings":{run:()=>showAllKeys()}};
+const applies=(cmd,t)=>!!(CMD[cmd].enabled?.(t)??true);
+
 // Seven slices, Resume straight up, the rest clockwise from it.
 const SPAN=360/7,at=i=>-90+i*SPAN;
 const SLICES=[
- {name:"Resume",cmd:"agent-resume-or-start",hotkey:"r",angle:at(0),enabled:t=>t.sessions.length||t.canStart,label:t=>t.sessions.length?"Resume":"Start",sub:t=>t.sessions.length?`latest ${day(latest(t))}`:"new session",
-  run:t=>t.sessions.length?act("resume",t.key,latest(t).id):act("start",t.key)},
- {name:"Explain",cmd:"pr-explain",hotkey:"e",angle:at(1),enabled:t=>t.pr,sub:()=>"/grok",run:t=>act("explain",t.key)},
- {name:"Todoist",cmd:"open-in-todoist",hotkey:"t",angle:at(2),enabled:t=>t.todoist,sub:t=>t.todoist?"task":"no task",run:t=>go(t.todoist)},
- {name:"GitHub",cmd:"open-in-github",hotkey:"g",angle:at(3),enabled:t=>t.pr,sub:t=>t.pr?`#${t.pr.number} ${t.pr.state}`:"no PR",run:t=>go(t.pr.url)},
- {name:"Linear",cmd:"open-in-linear",hotkey:"l",angle:at(4),enabled:t=>t.kind==="issue",sub:t=>t.kind==="issue"?t.key:"no issue",run:t=>go(t.url)},
- {name:"Details",cmd:"show-description",hotkey:"d",angle:at(5),enabled:()=>true,sub:()=>"description",run:(t,el)=>el&&showPeek(el)},
- {name:"Review",cmd:"pr-review",hotkey:"v",angle:at(6),enabled:t=>t.pr&&!["merged","closed"].includes(t.pr.state),sub:()=>"/simpler-review",run:t=>act("review",t.key)}];
+ {name:"Resume",cmd:"agent-resume-or-start",hotkey:"r",angle:at(0),label:t=>t.sessions.length?"Resume":"Start",sub:t=>t.sessions.length?`latest ${day(latest(t))}`:"new session"},
+ {name:"Explain",cmd:"pr-explain",hotkey:"e",angle:at(1),sub:()=>"/grok"},
+ {name:"Todoist",cmd:"open-in-todoist",hotkey:"t",angle:at(2),sub:t=>t.todoist?"task":"no task"},
+ {name:"GitHub",cmd:"open-in-github",hotkey:"g",angle:at(3),sub:t=>t.pr?`#${t.pr.number} ${t.pr.state}`:"no PR"},
+ {name:"Linear",cmd:"open-in-linear",hotkey:"l",angle:at(4),sub:t=>t.kind==="issue"?t.key:"no issue"},
+ {name:"Details",cmd:"show-description",hotkey:"d",angle:at(5),sub:()=>"description"},
+ {name:"Review",cmd:"pr-review",hotkey:"v",angle:at(6),sub:()=>"/simpler-review"}];
 const RIM=140;
 function wedge(c){const a0=(c-SPAN/2)*RAD+.025,a1=(c+SPAN/2)*RAD-.025,p=(a,r)=>`${(Math.cos(a)*r).toFixed(1)} ${(Math.sin(a)*r).toFixed(1)}`;return `M${p(a0,HUB)}L${p(a0,RIM)}A${RIM} ${RIM} 0 0 1 ${p(a1,RIM)}L${p(a1,HUB)}A${HUB} ${HUB} 0 0 0 ${p(a0,HUB)}Z`}
 function sliceAt(dx,dy){if(Math.hypot(dx,dy)<HUB)return -1;const a=Math.atan2(dy,dx)/RAD;let best=0,bd=999;SLICES.forEach((s,i)=>{const d=Math.abs(((a-s.angle+540)%360)-180);if(d<bd){bd=d;best=i}});return best}
 const pieBody=document.getElementById('pie-body');
 function pieSvg(t,hi){const n=t.sessions.length;
- return SLICES.map((s,i)=>{const ok=!!s.enabled(t),c=i===hi&&ok?" hi":ok?"":" off",x=Math.cos(s.angle*RAD)*96,y=Math.sin(s.angle*RAD)*96;
+ return SLICES.map((s,i)=>{const ok=applies(s.cmd,t),c=i===hi&&ok?" hi":ok?"":" off",x=Math.cos(s.angle*RAD)*96,y=Math.sin(s.angle*RAD)*96;
   return `<path class="w${c}" d="${wedge(s.angle)}"/><text class="${c}" x="${x.toFixed(1)}" y="${(y-7).toFixed(1)}">${esc(s.label?s.label(t):s.name)}</text><text class="sub${c}" x="${x.toFixed(1)}" y="${(y+9).toFixed(1)}">${esc(s.sub(t))}</text>`}).join("")
   +`<circle class="hub" r="${HUB-4}"/><text class="t" y="-5">${esc(t.kind==="pr"?"#"+t.pr.number:t.key)}</text><text class="sub" y="10">hold: ${n} session${n===1?"":"s"}</text>`}
 
@@ -223,30 +258,28 @@ function pieSvg(t,hi){const n=t.sessions.length;
 // so the eye goes where the finger goes. `t` is the ticket the menu is for, or null for the project.
 const MENU=[
  {key:"a",name:"agent",actions:[
-  {key:"r",cmd:"agent-resume-or-start",name:t=>t?.sessions.length?"resume":"start",sub:t=>t?.sessions.length?`latest ${day(latest(t))}`:"new session",
-   enabled:t=>!!t&&(t.sessions.length>0||t.canStart),run:t=>t.sessions.length?act("resume",t.key,latest(t).id):act("start",t.key)},
-  {key:"n",cmd:"agent-new-session",name:"new",sub:()=>"fresh session",enabled:t=>!!t?.canStart,run:t=>act("start",t.key)},
-  {key:"s",cmd:"agent-list-sessions",name:"sessions",sub:t=>t?String(t.sessions.length):"",enabled:t=>!!t&&(t.sessions.length>0||t.canStart),run:t=>sessionsFor(t)},
-  {key:"v",cmd:"pr-review",name:"review",sub:()=>"/simpler-review",enabled:t=>!!t?.pr&&!["merged","closed"].includes(t.pr.state),run:t=>act("review",t.key)},
-  {key:"e",cmd:"pr-explain",name:"explain",sub:()=>"/grok",enabled:t=>!!t?.pr,run:t=>act("explain",t.key)},
-  {key:"a",cmd:"claude-in-repo",name:"claude",sub:()=>"in the repo",enabled:()=>true,run:()=>act("claude")}]},
+  {key:"r",cmd:"agent-resume-or-start",name:t=>t?.sessions.length?"resume":"start",sub:t=>t?.sessions.length?`latest ${day(latest(t))}`:"new session"},
+  {key:"n",cmd:"agent-new-session",name:"new",sub:()=>"fresh session"},
+  {key:"s",cmd:"agent-list-sessions",name:"sessions",sub:t=>t?String(t.sessions.length):""},
+  {key:"v",cmd:"pr-review",name:"review",sub:()=>"/simpler-review"},
+  {key:"e",cmd:"pr-explain",name:"explain",sub:()=>"/grok"},
+  {key:"a",cmd:"claude-in-repo",name:"claude",sub:()=>"in the repo"}]},
  {key:"o",name:"open",actions:[
-  {key:"o",cmd:"open-ticket",name:"open it",sub:t=>t?(t.kind==="issue"?"Linear":"GitHub"):"project",enabled:()=>true,
-   run:t=>go(t?(t.kind==="issue"?t.url:t.pr.url):document.querySelector('h1 a').href)},
-  {key:"l",cmd:"open-in-linear",name:"Linear",sub:t=>t?.kind==="issue"?t.key:"no issue",enabled:t=>t?.kind==="issue",run:t=>go(t.url)},
-  {key:"g",cmd:"open-in-github",name:"GitHub",sub:t=>t?.pr?`#${t.pr.number} ${t.pr.state}`:"no PR",enabled:t=>!!t?.pr,run:t=>go(t.pr.url)},
-  {key:"t",cmd:"open-in-todoist",name:"Todoist",sub:t=>t?.todoist?"task":"no task",enabled:t=>!!t?.todoist,run:t=>go(t.todoist)},
-  {key:"d",cmd:"show-description",name:"description",sub:()=>"K",enabled:t=>!!t,run:()=>withTicket(showPeek)}]},
+  {key:"o",cmd:"open-ticket",name:"open it",sub:t=>t?(t.kind==="issue"?"Linear":"GitHub"):"project"},
+  {key:"l",cmd:"open-in-linear",name:"Linear",sub:t=>t?.kind==="issue"?t.key:"no issue"},
+  {key:"g",cmd:"open-in-github",name:"GitHub",sub:t=>t?.pr?`#${t.pr.number} ${t.pr.state}`:"no PR"},
+  {key:"t",cmd:"open-in-todoist",name:"Todoist",sub:t=>t?.todoist?"task":"no task"},
+  {key:"d",cmd:"show-description",name:"description",sub:()=>"K"}]},
  {key:"p",name:"project",actions:[
-  {key:"p",cmd:"switch-project",name:"switch",sub:()=>"project",enabled:()=>true,run:()=>projectSelect.focus()},
-  {key:"r",cmd:"refresh-project",name:"refresh",sub:()=>"reload data",enabled:()=>true,run:()=>refresh()}]},
- // A top-level entry with run instead of actions is a command of its own.
- {key:"m",cmd:"goto-mine",name:"mine",enabled:()=>true,run:()=>focusTicket(document.querySelector('.yours .card'))},
+  {key:"p",cmd:"switch-project",name:"switch",sub:()=>"project"},
+  {key:"r",cmd:"refresh-project",name:"refresh",sub:()=>"reload data"}]},
+ // A top-level entry with cmd instead of actions is a command of its own.
+ {key:"m",cmd:"goto-mine",name:"mine"},
  {key:"t",name:"toggle",actions:[
-  {key:"t",cmd:"toggle-theme",name:"theme",sub:()=>"light / dark",enabled:()=>true,run:()=>toggleTheme()}]}];
+  {key:"t",cmd:"toggle-theme",name:"theme",sub:()=>"light / dark"}]}];
 // g opens a ring of its own, of commands only.
-const GO=[{key:"g",cmd:"goto-first-ticket",name:"first",enabled:()=>true,run:()=>focusTicket(navigable()[0])},
- {key:"i",cmd:"open-todoist-inbox",name:"inbox",enabled:()=>!!data.inbox,run:()=>go(data.inbox)}];
+const GO=[{key:"g",cmd:"goto-first-ticket",name:"first"},
+ {key:"i",cmd:"open-todoist-inbox",name:"inbox"}];
 const RINGS={"SPC":MENU,"g":GO};
 const label=(v,t)=>typeof v==="function"?v(t):v;
 
@@ -278,11 +311,11 @@ function hitAt(dx,dy,menu,group){
 
 function ringSvg(t,menu,group,hi){
  const out=[];
- for(const g of menu){const on=g.key===group,c=KEY_ANGLE[g.key],cls=on?" on":g.run&&!g.enabled(t)?" off":"",[x,y]=spot(g.key,86);
+ for(const g of menu){const on=g.key===group,c=KEY_ANGLE[g.key],cls=on?" on":g.cmd&&!applies(g.cmd,t)?" off":"",[x,y]=spot(g.key,86);
   out.push(`<path class="w grp${cls}" d="${arc(INNER[0],INNER[1],c-GAP/2+1,c+GAP/2-1)}"/>`,
    `<text class="k${cls}" x="${x.toFixed(1)}" y="${(y-6).toFixed(1)}">${g.key}</text><text class="${cls}" x="${x.toFixed(1)}" y="${(y+10).toFixed(1)}">${esc(g.name)}</text>`)}
  for(const a of menu.find(g=>g.key===group)?.actions??[]){
-  const ok=a.enabled(t),cls=a===hi&&ok?" hi":ok?"":" off",c=KEY_ANGLE[a.key],[x,y]=spot(a.key,164);
+  const ok=applies(a.cmd,t),cls=a===hi&&ok?" hi":ok?"":" off",c=KEY_ANGLE[a.key],[x,y]=spot(a.key,164);
   out.push(`<path class="w${cls}" d="${arc(OUTER[0],OUTER[1],c-GAP/2+1,c+GAP/2-1)}"/>`,
    `<text class="k${cls==" hi"?"":cls}" x="${x.toFixed(1)}" y="${(y-14).toFixed(1)}">${a.key}</text>`,
    `<text class="${cls==" hi"?"":cls}" x="${x.toFixed(1)}" y="${(y+2).toFixed(1)}">${esc(label(a.name,t))}</text>`,
@@ -308,7 +341,7 @@ function show(next){
  if(prev.mode==="palette"&&ui.mode!=="palette")prev.el?.focus({preventScroll:true});
  if(ui.mode==="palette"){
   const cs=paletteMatches();
-  paletteList.innerHTML=cs.map((c,i)=>`<button data-i="${i}" class="${i===ui.sel?"sel":""}${c.enabled(t)?"":" off"}">${esc(c.name)}<small>${esc(c.keys.join(" · "))}</small></button>`).join("")||`<p class="none">No command matches</p>`;
+  paletteList.innerHTML=cs.map((c,i)=>`<button data-i="${i}" class="${i===ui.sel?"sel":""}${applies(c.cmd,t)?"":" off"}">${esc(c.name)}<small>${esc(c.keys.join(" · "))}</small></button>`).join("")||`<p class="none">No command matches</p>`;
   paletteList.querySelector('.sel')?.scrollIntoView({block:"nearest"})}
  highlight(ui.mode==="ring"&&!ui.visible?null:ui.key);
  if(ui.mode==="pie"){pie.style.left=ui.x+"px";pie.style.top=ui.y+"px";pieBody.innerHTML=pieSvg(t,ui.hi)}
@@ -326,7 +359,7 @@ const palette=document.getElementById('palette'),paletteInput=document.getElemen
 const paletteMatches=()=>{const words=paletteInput.value.toLowerCase().split(/[\s-]+/).filter(Boolean);return COMMANDS.filter(c=>words.every(w=>c.name.includes(w)))};
 function openPalette(){paletteInput.value="";const el=current();show({mode:"palette",key:el&&keyOf(el),el,sel:0});paletteInput.focus()}
 function runCommand(c){if(!c)return;
- if(c.enabled(tickets[ui.key]??null))echo(["SPC","SPC"],c.name,"done");
+ if(applies(c.cmd,tickets[ui.key]??null))echo(["SPC","SPC"],c.name,"done");
  choose(c)}
 paletteInput.addEventListener('input',()=>show({...ui,sel:0}));
 paletteList.addEventListener('click',e=>{const b=e.target.closest('button');if(b)runCommand(paletteMatches()[+b.dataset.i])});
@@ -339,21 +372,24 @@ let ringTimer=null;
 function openRing(key,leader="SPC",delay=RING_DELAY_MS){
  const s=menuScale(),typed=[leader];
  clearTimeout(ringTimer);
- show({mode:"ring",key,leader,group:null,hi:null,drag:null,scale:s,visible:false,typed,x:innerWidth/2+scrollX,y:innerHeight/2+scrollY});
+ // With no pause the ring shows at once, so a dimmed page never flickers back to undimmed in between.
+ show({mode:"ring",key,leader,group:null,hi:null,drag:null,scale:s,visible:!delay,typed,x:innerWidth/2+scrollX,y:innerHeight/2+scrollY});
  echo(typed);
+ const pop=()=>{if(!calm.matches)ringEl.animate([{opacity:0,transform:`scale(${s*.75})`},{opacity:1,transform:`scale(${s})`}],{duration:260,easing:"cubic-bezier(.34,1.7,.6,1)"})};
+ if(!delay){pop();return}
  ringTimer=setTimeout(()=>{
   if(ui.mode!=="ring")return;
   show({...ui,visible:true});
-  if(!calm.matches)ringEl.animate([{opacity:0,transform:`scale(${s*.75})`},{opacity:1,transform:`scale(${s})`}],{duration:260,easing:"cubic-bezier(.34,1.7,.6,1)"})},delay)}
+  pop()},delay)}
 function openPie(key,x,y,drag,el){
  show({mode:"pie",key,el,hi:-1,drag,clickX:x+scrollX,clickY:y+scrollY,
   x:Math.max(145,Math.min(x,innerWidth-145))+scrollX,y:Math.max(145,Math.min(y,innerHeight-145))+scrollY});
  // Every pie, including one replacing an open pie, opens with a small bounce.
  if(!calm.matches)pie.animate([{opacity:0,transform:"scale(.75)"},{opacity:1,transform:"none"}],{duration:260,easing:"cubic-bezier(.34,1.7,.6,1)"})}
-function pick(i){const t=tickets[ui.key],s=SLICES[i],el=ui.el;if(!s.enabled(t)){toast(`${s.name} doesn't apply to ${t.key}`);return}idle();s.run(t,el)}
+const pick=i=>choose(SLICES[i]);
 function choose(a){const t=tickets[ui.key]??null;
- if(!a.enabled(t)){toast(`${label(a.name,t)} doesn't apply ${t?"to "+t.key:"without a ticket"}`);return}
- idle();a.run(t)}
+ if(!applies(a.cmd,t)){toast(`${label(a.name,t)} doesn't apply ${t?"to "+t.key:"without a ticket"}`);return}
+ idle();CMD[a.cmd].run(t)}
 function sessionsFor(t){if(!t.sessions.length&&!t.canStart){toast(`No sessions on ${t.key} yet`);return}
  show({mode:"list",key:t.key,clickX:ui.clickX??ui.x-120,clickY:ui.clickY??ui.y-120})}
 const ringHit=e=>!ui.visible?{}:hitAt((e.pageX-ui.x)/ui.scale,(e.pageY-ui.y)/ui.scale,RINGS[ui.leader],ui.group);
@@ -379,7 +415,7 @@ addEventListener('pointerdown',e=>{
     // The centre needs a hold to open the session list; a quick click there just closes the menu.
     if(ui.key)holdTimer=setTimeout(()=>{holdTimer=null;listArmed=false;sessionsFor(tickets[ui.key])},HOLD_MS);else idle();
     return}
-   if(hit.group){e.preventDefault();hit.group.run?choose(hit.group):show({...ui,group:hit.group.key,hi:null});return}
+   if(hit.group){e.preventDefault();hit.group.cmd?choose(hit.group):show({...ui,group:hit.group.key,hi:null});return}
    if(hit.action){e.preventDefault();choose(hit.action);return}
    // A click anywhere else only closes the ring, selecting the ticket it lands on, if any.
    e.preventDefault();idle();if(key)e.target.closest("g.node,.card").focus({preventScroll:true});return}
@@ -563,29 +599,30 @@ themeButton.textContent=document.documentElement.dataset.theme==="dark"?"Light m
 const refresh=()=>document.getElementById('refresh').click();
 
 const BINDINGS=[
- ["h","move-left",()=>move("h")],
- ["j","move-down",()=>move("j")],
- ["k","move-up",()=>move("k")],
- ["l","move-right",()=>move("l")],
- ["g","open-go-ring",()=>openRingHere("g")],
- ["G","goto-last-ticket",()=>focusTicket(navigable().at(-1))],
- ["RET","open-click-menu",()=>withTicket(openAt)],
- ["/","search-tickets",jump],
- ["n","search-next",()=>nextMatch(1)],
- ["p","search-previous",()=>nextMatch(-1)],
- ["N","search-previous",()=>nextMatch(-1)],
- ["SPC","open-command-ring",()=>openRingHere()],
- ["SPC SPC","execute-command",()=>openPalette()],
- ["K","toggle-description",togglePeek],
- ["?","describe-bindings",()=>showAllKeys()]];
+ ["h","move-left"],
+ ["j","move-down"],
+ ["k","move-up"],
+ ["l","move-right"],
+ ["g","open-go-ring"],
+ ["G","goto-last-ticket"],
+ ["RET","open-click-menu"],
+ ["/","search-tickets"],
+ ["n","search-next"],
+ ["p","search-previous"],
+ ["N","search-previous"],
+ ["SPC","open-command-ring"],
+ ["SPC SPC","execute-command"],
+ [":","execute-command"],
+ ["K","toggle-description"],
+ ["?","describe-bindings"]];
 // Every command once, with all the keys that run it, for SPC SPC and ?.
 const COMMANDS=(()=>{
- const byName=new Map(),add=(name,keys,enabled,run)=>byName.has(name)?byName.get(name).keys.push(keys):byName.set(name,{name,keys:[keys],enabled,run});
- for(const [leader,menu] of Object.entries(RINGS)){
-  for(const g of menu.filter(g=>g.run))add(g.cmd,`${leader} ${g.key}`,g.enabled,g.run);
-  for(const g of menu)for(const a of g.actions??[])add(a.cmd,`${leader} ${g.key} ${a.key}`,a.enabled,a.run)}
- for(const [keys,name,run] of BINDINGS)add(name,keys,()=>true,()=>run());
- return [...byName.values()].sort((a,b)=>a.name.localeCompare(b.name))})();
+ const keys={},add=(cmd,k)=>(keys[cmd]??=[]).push(k);
+ for(const [leader,menu] of Object.entries(RINGS))for(const g of menu){
+  if(g.cmd)add(g.cmd,`${leader} ${g.key}`);
+  for(const a of g.actions??[])add(a.cmd,`${leader} ${g.key} ${a.key}`)}
+ for(const [k,cmd] of BINDINGS)add(cmd,k);
+ return Object.keys(CMD).sort().map(cmd=>({cmd,name:cmd,keys:keys[cmd]??[]}))})();
 
 const whichKey=document.getElementById('whichkey');
 function showAllKeys(){
@@ -624,7 +661,7 @@ addEventListener('keydown',e=>{
   // A menu is already showing, so the ring replaces it without the usual pause.
   if(e.key===" "){e.preventDefault();openRing(ui.key,"SPC",0);return}
   const i=SLICES.findIndex(s=>s.hotkey===e.key.toLowerCase());
-  if(i>=0){e.preventDefault();const t=tickets[ui.key];echo([e.key],SLICES[i].cmd,SLICES[i].enabled(t)?"done":"bad");pick(i)}
+  if(i>=0){e.preventDefault();const t=tickets[ui.key];echo([e.key],SLICES[i].cmd,applies(SLICES[i].cmd,t)?"done":"bad");pick(i)}
   return}
  if(ui.mode==="ring"){
   if(e.metaKey||e.ctrlKey||e.altKey)return;
@@ -634,14 +671,14 @@ addEventListener('keydown',e=>{
   // After a refused key, SPC starts the sequence again, so retyping SPC o l from habit still works.
   if(!g&&ui.leader==="SPC"&&typed.length>1&&e.key===" "){show({...ui,typed:["SPC"]});echo(["SPC"]);return}
   const top=!g&&BINDINGS.find(([s])=>s===ui.leader+" "+tokenOf(e));
-  if(top){clearTimeout(ringTimer);idle();echo(top[0].split(" "),top[1],"done");top[2]();return}
+  if(top){clearTimeout(ringTimer);idle();echo(top[0].split(" "),top[1],"done");CMD[top[1]].run();return}
   // In a group, its own letters win (so SPC a a is agent, then claude); other group letters switch group.
   const action=g?.actions?.find(a=>a.key===e.key),next=menu.find(m=>m.key===e.key),k=tokenOf(e),t=tickets[ui.key]??null;
   // A key that can't do anything here, unknown or greyed out, shakes the ring and goes back to its middle.
   const refuse=why=>{show({...ui,group:null,hi:null,typed:[...typed,k]});echo([...typed,k],why,"bad");
    if(!calm.matches)ringEl.animate([0,-8,7,-5,3,0].map(x=>({transform:`translateX(${x}px) scale(${ui.scale})`})),{duration:280,easing:"ease-out"})};
-  const cmd=action??(next?.run?next:null);
-  if(cmd&&!cmd.enabled(t))refuse(`${cmd.cmd} doesn't apply ${t?"to "+t.key:"without a ticket"}`);
+  const cmd=action??(next?.cmd?next:null);
+  if(cmd&&!applies(cmd.cmd,t))refuse(`${cmd.cmd} doesn't apply ${t?"to "+t.key:"without a ticket"}`);
   else if(cmd){clearTimeout(ringTimer);echo([...typed,k],cmd.cmd,"done");choose(cmd)}
   else if(next){show({...ui,group:next.key,hi:null,typed:[ui.leader,next.key]});echo([ui.leader,next.key])}
   else if(e.key!=="Shift")refuse("not in this menu");
@@ -651,7 +688,7 @@ addEventListener('keydown',e=>{
  reset();
  const hit=BINDINGS.find(([s])=>s===tokenOf(e));
  // A binding that opens the ring echoes its own keys, replacing this.
- if(hit){e.preventDefault();echo([hit[0]],hit[1],"done");hit[2]()}});
+ if(hit){e.preventDefault();echo([hit[0]],hit[1],"done");CMD[hit[1]].run()}});
 graph.addEventListener('click',e=>{const card=e.target.closest('.card');if(card&&!e.detail)openAt(card)});
 }</script>
 </body></html>
