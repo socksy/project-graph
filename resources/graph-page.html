@@ -100,9 +100,9 @@ details.lane summary{cursor:pointer}
 #list button{display:flex;flex-direction:column;width:100%;text-align:left;font:14px/1.3 Inter,system-ui,sans-serif;min-height:44px;padding:6px 10px;border:0;border-radius:6px;background:none;color:inherit;cursor:pointer}
 #list button b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#list button small{color:var(--sub);font-size:12px}
 #list button:hover,#list button:focus-visible{background:color-mix(in oklch,var(--review) 25%,transparent)}
-#keys{position:fixed;left:16px;bottom:16px;z-index:12;display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;background:var(--ink);color:var(--canvas);font:13px/1.2 Inter,system-ui,sans-serif;box-shadow:0 6px 18px rgb(0 0 0/.2);transition:opacity .3s}
-#keys kbd{font:600 12px ui-monospace,Menlo,monospace;padding:2px 6px;border-radius:5px;background:color-mix(in oklch,var(--canvas) 20%,var(--ink))}
-#keys.fading{opacity:0}#keys .bad{color:#ff7a70}
+#keys{position:fixed;left:14px;bottom:10px;z-index:12;display:flex;align-items:baseline;gap:6px;color:var(--sub);font:12px/1.2 Inter,system-ui,sans-serif;text-shadow:0 0 4px var(--canvas),0 0 2px var(--canvas);pointer-events:none;transition:opacity .3s}
+#keys kbd{font:600 12px ui-monospace,Menlo,monospace;color:var(--ink)}
+#keys.fading{opacity:0}#keys .bad{color:light-dark(#b3261e,#ff7a70)}
 #whichkey:not([hidden])~#keys{display:none}
 #whichkey{position:fixed;left:0;right:0;bottom:0;z-index:12;display:flex;flex-wrap:wrap;gap:6px 22px;padding:10px max(3vw,12px);background:var(--ink);color:var(--canvas);font:13px/1.4 ui-monospace,Menlo,monospace}
 #whichkey kbd{color:var(--review);font:inherit;font-weight:700}
