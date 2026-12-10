@@ -1,6 +1,7 @@
 ;; Progress: how the viewed project stands, a burn-up chart week by week, and each milestone's meter.
 (ns progress
-  (:require ["./tickets.mjs" :as t]))
+  (:require ["./tickets.mjs" :as t]
+            ["./folds.mjs" :as folds]))
 
 (def ^:private stack [["done" "done (completed or PR merged)"] ["review" "in review (PR open)"]
                       ["draft" "draft PR"] ["open" "no PR yet"]])
@@ -97,8 +98,8 @@
   {:name "progress"
    :page
    {:views
-    [{:name "progress" :watch t/watched
-      :render (fn [rows _]
+    [{:name "progress" :watch (conj t/watched "fold-open")
+      :render (fn [rows ctx]
                 (let [now (js/Date.now)
                       m (t/model rows now)
                       {:keys [weeks target milestones] :as p} (t/progress m now)
@@ -113,10 +114,10 @@
                         (chart weeks target)
                         [:div {:class "chart-key"}
                          (for [[k label] stack] [:span [:i {:style (str "background:var(--chart-" k ")")}] label])]
-                        [:details {:class "table-view"} [:summary "Table"]
+                        (folds/fold ctx (folds/open-ids rows) {:id "progress-table" :class "table-view" :summary "Table"}
                          [:table [:thead [:tr [:th "Week of"] [:th "Done"] [:th "In review"] [:th "Draft PR"] [:th "No PR"]]]
                           [:tbody (for [w weeks] [:tr [:td (day-label (:date w))] [:td (get w "done")] [:td (get w "review")]
-                                                  [:td (get w "draft")] [:td (get w "open")]])]]]])]
+                                                  [:td (get w "draft")] [:td (get w "open")]])]])])]
                     [:ul {:class "meters"} (for [ms milestones] (meter ms))]]]))}]}
    ;; The chart scales with its width, keeping its proportions.
    :css ".burnup{position:relative}.burnup svg{display:block;width:100%;height:auto;overflow:visible}"})

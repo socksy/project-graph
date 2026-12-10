@@ -2,6 +2,7 @@
 ;; block each other drawn as graphs and the rest in lanes by state.
 (ns board
   (:require ["./tickets.mjs" :as t]
+            ["./folds.mjs" :as folds]
             ["./layout.mjs" :as layout]))
 
 (def card-w 230)
@@ -47,13 +48,13 @@
        [:div {:style (str "position:absolute;left:" x "px;top:" y "px")}
         (card m n {:stub? (not (contains? inside k))})])]))
 
-(defn- tickets-html [m tickets]
+(defn- tickets-html [ctx open m cluster tickets]
   (let [{:keys [linked loose]} (t/split-related m tickets)]
     [(when (seq linked) [:div {:class "g"} (for [g (t/groups m linked)] (graph m g))])
      (for [[state ts] (t/lanes loose)]
        (if (= "done" state)
-         [:details {:class "lane"} [:summary (str "Done · " (count ts))]
-          [:div {:class "cards"} (for [n ts] (card m n))]]
+         (folds/fold ctx open {:id (str "done:" cluster) :class "lane" :summary (str "Done · " (count ts))}
+                     [:div {:class "cards"} (for [n ts] (card m n))])
          (lane m (get t/state-names state) ts {})))]))
 
 (defn- section-label [{:keys [name]} tickets]
@@ -75,13 +76,14 @@
                   [:section {:class "ms yours"} [:h2 "Mine"]
                    (if (seq lanes) lanes
                        [:p {:class "empty"} "Nothing assigned to you or waiting on your review in this project."])]))}
-     {:name "milestones" :watch t/watched
-      :render (fn [rows _]
-                (let [m (t/model rows (js/Date.now))]
+     {:name "milestones" :watch (conj t/watched "fold-open")
+      :render (fn [rows ctx]
+                (let [m (t/model rows (js/Date.now))
+                      open (folds/open-ids rows)]
                   (for [c (:clusters m) :let [ts (t/section-tickets m (:id c))]]
                     [:section {:class "ms" :id (str "ms-" (:id c))}
                      [:h2 (section-label c ts)]
-                     (tickets-html m ts)])))}]}
+                     (tickets-html ctx open m (:id c) ts)])))}]}
    :css (str ".graph .card{position:absolute;width:" card-w "px;height:" card-h "px;transform:translate(-50%,-50%)}
 .graph .head{fill:var(--line);stroke:none}.graph .head.open{fill:var(--hot)}
 .graph .card small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
