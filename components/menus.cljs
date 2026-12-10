@@ -342,7 +342,7 @@
     (str (.toLocaleDateString end js/undefined #js {:month "short" :day "numeric"}) " "
          (.toLocaleTimeString end js/undefined #js {:hour "2-digit" :minute "2-digit"}))))
 
-(declare palette-matches)
+(declare palette-matches idle!)
 
 (defn- show!
   "The menus as they should be for a state value."
@@ -366,11 +366,14 @@
         "list" (do (set! (.-innerHTML lst)
                          (str (when (:can-start tk) "<button data-new><b>New session</b></button>")
                               (apply str (for [[i s] (reverse (map-indexed vector (:sessions tk)))]
-                                           (str "<button data-i=\"" i "\"><b>" (esc (if (seq (:title s)) (:title s) "Untitled session")) "</b><small>" (esc (when-text s)) "</small></button>")))))
+                                           (str "<div class=\"row\"><button data-i=\"" i "\"><b>" (esc (if (seq (:title s)) (:title s) "Untitled session")) "</b><small>" (esc (when-text s)) "</small></button>"
+                                                "<button class=\"drop\" tabindex=\"-1\" data-drop=\"" i "\" title=\"Not about this ticket (x)\">×</button></div>")))
+                              (when (seq (:sessions tk)) "<p class=\"hint\">x: not about this ticket</p>")))
                    (let [r (.getBoundingClientRect lst)]
                      (set! (.. lst -style -left) (str (max (+ js/scrollX 8) (min (- (:click-x ui) 24) (- (+ js/scrollX js/innerWidth) (.-width r) 8))) "px"))
                      (set! (.. lst -style -top) (str (max (+ js/scrollY 8) (min (- (:click-y ui) 24) (- (+ js/scrollY js/innerHeight) (.-height r) 8))) "px")))
-                   (some-> (.querySelector lst "button") (.focus)))
+                   (let [bs (.querySelectorAll lst "button:not(.drop)")]
+                     (if (zero? (.-length bs)) (idle!) (.focus (or (aget bs (min (or (:sel ui) 0) (dec (.-length bs)))) (aget bs 0))))))
         "palette" (let [cs (palette-matches)]
                     (set! (.-innerHTML (el "palette-list"))
                           (if (seq cs)
@@ -409,6 +412,15 @@
                    (show! {:mode "list" :key (:key tk) :click-x x :click-y y}))
       "describe" (with-ticket show-peek!)
       (toast (str "Unknown effect " kind)))))
+
+(defn- unrelated!
+  "Records that a ticket's i-th session isn't about it. The list redraws when the model catches up,
+  keeping focus on the same row."
+  [tk i]
+  (let [s (:id (nth (:sessions tk) i)) x (str "unrelated:" (:key tk) ":" s)]
+    (swap! state assoc :sel (- (count (:sessions tk)) 1 i (if (:can-start tk) -1 0)))
+    ((:record! (:ctx @env)) [{:e x :a "unrelated/session" :v s} {:e x :a "unrelated/ticket" :v (:key tk)}])
+    (toast (str "Hid a session from " (:key tk)))))
 
 (defn- refusal
   "Why a command can't run for a ticket, or nil when it can."
@@ -619,10 +631,14 @@
       (or (= "Escape" (.-key e)) (and (.-ctrlKey e) (= "g" (.-key e))))
       (do (.preventDefault e) (js/clearTimeout (:ring-timer @env)) (set! (.-hidden (el "whichkey")) true) (idle!) (echo []) (hide-peek!)
           (when (.matches js/document.activeElement "input,select") (.blur js/document.activeElement)))
+      (and (= "list" (:mode ui)) (= "x" (.-key e)))
+      (when-let [i (some-> js/document.activeElement .-dataset .-i)]
+        (.preventDefault e)
+        (unrelated! (ticket (:key ui)) (js/parseInt i)))
       (= "list" (:mode ui))
       (when-let [step (get {"j" 1 "ArrowDown" 1 "k" -1 "ArrowUp" -1} (.-key e))]
         (.preventDefault e)
-        (let [bs (js/Array.from (.querySelectorAll (el "list") "button")) i (.indexOf bs js/document.activeElement)]
+        (let [bs (js/Array.from (.querySelectorAll (el "list") "button:not(.drop)")) i (.indexOf bs js/document.activeElement)]
           (some-> (nth bs (max 0 (min (dec (count bs)) (+ i step))) nil) (.focus))))
       (= "palette" (:mode ui))
       (let [step (or (get {"ArrowDown" 1 "ArrowUp" -1} (.-key e)) (when (.-ctrlKey e) (get {"n" 1 "p" -1} (.-key e))))]
@@ -686,12 +702,14 @@
                        (fn [e] (when-let [b (.closest (.-target e) "button")] (choose! (nth (vec (palette-matches)) (js/parseInt (.-i (.-dataset b))))))))
     (.addEventListener (el "list") "click"
                        (fn [e] (when-let [b (.closest (.-target e) "button")]
+                                 (if (.hasAttribute b "data-drop")
+                                   (unrelated! (ticket (:key @state)) (js/parseInt (.-drop (.-dataset b))))
                                  (when-not (false? (:list-armed @env))
                                    (let [tk (ticket (:key @state))]
                                      (idle!)
                                      (if (.hasAttribute b "data-new")
                                        (perform! [["request" "start" (:key tk)]] tk nil)
-                                       (perform! [["request" "resume" (:key tk) (:id (nth (:sessions tk) (js/parseInt (.-i (.-dataset b)))))]] tk nil)))))))))
+                                       (perform! [["request" "resume" (:key tk) (:id (nth (:sessions tk) (js/parseInt (.-i (.-dataset b)))))]] tk nil))))))))))
 
 (def component
   {:name "menus"
@@ -699,7 +717,11 @@
    {:sources [{:name "menus" :start start!}]
     ;; The menus read tickets through the same model the board draws.
     :views [{:name "menus-model" :slot "overlay" :watch t/watched
-             :render (fn [rows _] (swap! env assoc :model (t/model rows (js/Date.now))) nil)}]
+             :render (fn [rows _]
+                       (swap! env assoc :model (t/model rows (js/Date.now)))
+                       ;; The session list is drawn from the model, so it follows it.
+                       (when (= "list" (:mode @state)) (show! @state))
+                       nil)}]
     :observers [{:watch "request-outcome"
                  :added (fn [[r outcome] _]
                           (when-let [{:keys [verb key]} (get-in @env [:asked r])]

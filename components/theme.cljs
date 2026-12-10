@@ -105,6 +105,10 @@ details.lane summary{cursor:pointer}
 #list button{display:flex;flex-direction:column;width:100%;text-align:left;font:14px/1.3 Inter,system-ui,sans-serif;min-height:44px;padding:6px 10px;border:0;border-radius:6px;background:none;color:inherit;cursor:pointer}
 #list button b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#list button small{color:var(--sub);font-size:12px}
 #list button:hover,#list button:focus-visible{background:color-mix(in oklch,var(--review) 25%,transparent)}
+#list .row{display:flex;align-items:stretch}#list .row button:first-child{flex:1;min-width:0}
+#list button.drop{flex:none;width:36px;align-items:center;justify-content:center;font-size:18px;color:var(--sub);opacity:0}
+#list .row:hover button.drop,#list .row:focus-within button.drop{opacity:1}#list button.drop:hover{color:var(--ink)}
+#list .hint{margin:4px 10px 2px;color:var(--sub);font:12px Inter,system-ui,sans-serif}
 #keys{position:fixed;left:14px;bottom:10px;z-index:12;display:flex;align-items:baseline;gap:6px;color:var(--sub);font:12px/1.2 Inter,system-ui,sans-serif;text-shadow:0 0 4px var(--canvas),0 0 2px var(--canvas);pointer-events:none;transition:opacity .3s}
 #keys kbd{font:600 12px ui-monospace,Menlo,monospace;color:var(--ink)}
 #keys.fading{opacity:0}#keys .bad{color:light-dark(#b3261e,#ff7a70)}

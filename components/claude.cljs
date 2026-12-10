@@ -169,15 +169,19 @@
    :commands commands
    :schema (merge (into {} (map (fn [a] [a {:audience :user}])
                                 ["session/branch" "session/start" "session/end" "session/title" "session/cwd"
-                                 "request/verb" "request/ticket" "request/session" "request/outcome" "request/at"]))
+                                 "request/verb" "request/ticket" "request/session" "request/outcome" "request/at"
+                                 "unrelated/session" "unrelated/ticket"]))
                   {"session/branch-keys" {:audience :user :many true}
                    "session/mentions" {:audience :user :many true}})
    :rules '[;; A session is about a ticket when it was started for it, or ran mostly on its branch or
             ;; its PR's, or a branch naming it, unless its title names other tickets and not this one.
-            [(ticket-session ?k ?s) [?r :request/ticket ?k] [?r :request/session ?s] [?s :session/end _]]
-            [(ticket-session ?k ?s) [?s :session/branch-keys ?k] (not (about-another ?s ?k))]
-            [(ticket-session ?k ?s) [?k :ticket/branch ?b] [?s :session/branch ?b] (not (about-another ?s ?k))]
-            [(ticket-session ?k ?s) [?k :ticket/links ?u] [?u :pr/head ?b] [?s :session/branch ?b] (not (about-another ?s ?k))]
+            ;; You can say a session is unrelated to a ticket, which overrides all of these.
+            [(ticket-session ?k ?s) (linked-session ?k ?s) (not (unrelated ?s ?k))]
+            [(linked-session ?k ?s) [?r :request/ticket ?k] [?r :request/session ?s] [?s :session/end _]]
+            [(linked-session ?k ?s) [?s :session/branch-keys ?k] (not (about-another ?s ?k))]
+            [(linked-session ?k ?s) [?k :ticket/branch ?b] [?s :session/branch ?b] (not (about-another ?s ?k))]
+            [(linked-session ?k ?s) [?k :ticket/links ?u] [?u :pr/head ?b] [?s :session/branch ?b] (not (about-another ?s ?k))]
+            [(unrelated ?s ?k) [?x :unrelated/session ?s] [?x :unrelated/ticket ?k]]
             [(about-another ?s ?k) [?s :session/mentions ?m] [?k :ticket/title _] [(not= ?m ?k)] (not [?s :session/mentions ?k])]
             [(session-row ?k ?s ?end ?title) (ticket-session ?k ?s) [?s :session/end ?end] [(get-else ?s :session/title "") ?title]]
             [(request-waiting ?r) [?r :request/verb _] (not [?r :request/outcome _])]
