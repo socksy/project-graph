@@ -8,7 +8,7 @@
 (defn- share! [token facts]
   (when (seq facts)
     (js/fetch "/facts" #js {:method "POST" :headers #js {"Content-Type" "application/json"}
-                            :body (js/JSON.stringify {:token token :facts facts})})))
+                            :body (js/JSON.stringify {:token token :facts (vec facts)})})))
 
 (defn- mount!
   "A view: an element in its slot, redrawn at most once a frame whenever the tuples of a rule it
@@ -40,7 +40,9 @@
                     (d/transact! db facts)
                     (share! token (filter #(system/shared? sys (:a %)) facts))))
         ctx {:db db :record! record! :q (fn [find clauses] (d/q db find clauses))
-             :current (fn [e a] (d/current db e a))}
+             :current (fn [e a] (d/current db e a))
+             :components (:components sys)
+             :relation (fn [n] (when (d/defined? db n) (:tuples (d/relation db n))))}
         started (atom false)
         stream (js/EventSource. "/facts")]
     ;; Views and observers start once the server's facts are in, so the page opens complete.

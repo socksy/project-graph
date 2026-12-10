@@ -19,6 +19,7 @@
 
 (def component
   {:name "theme"
+   :commands {"toggle-theme" {:run (fn [] (toggle!) nil)}}
    :rules '[[(theme ?t) [theme :theme/name ?t]]]
    :page
    {:sources [{:name "theme" :start (fn [ctx]
@@ -43,7 +44,7 @@ select,header button{font:inherit;min-height:36px;padding:0 10px;border-radius:8
 header button{cursor:pointer}button:focus-visible,select:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
 .age{color:var(--sub);font-size:13px}
 .warn{margin:8px max(3vw,16px);color:var(--hot)}
-#graph{padding:16px max(2vw,8px)}
+#slot-main{padding:16px max(2vw,8px)}
 .ms{border-top:1px solid var(--line);padding:14px 4px 8px;margin:0 auto 8px;max-width:1400px}
 .ms.yours{border-top:0;background:color-mix(in oklch,var(--mine) 10%,var(--canvas));border-radius:12px;padding:12px 16px 4px;margin-bottom:20px}
 .ms .empty{color:var(--sub);margin:0}
@@ -92,7 +93,7 @@ details.lane summary{cursor:pointer}
 .card.focused{outline:3px solid var(--hot);outline-offset:2px}
 
 
-#graph.focus .node,#graph.focus .edge,#graph.focus .card{opacity:.2;transition:opacity .15s}#graph.focus .on{opacity:1}
+#slot-main.focus .node,#slot-main.focus .edge,#slot-main.focus .card{opacity:.2;transition:opacity .15s}#slot-main.focus .on{opacity:1}
 
 #pie{position:absolute;width:290px;height:290px;margin:-145px 0 0 -145px;opacity:0;transform:scale(.75);transition:opacity .1s,transform .1s ease-in;z-index:9;overflow:visible;pointer-events:none}
 #pie.on{opacity:1;transform:none;pointer-events:auto;transition:none}
@@ -148,7 +149,7 @@ details.lane summary{cursor:pointer}
 .graph .edge{fill:none;stroke:var(--line);stroke-width:1.4}
 .graph .edge.open{stroke:var(--hot);stroke-width:2}
 .graph .edge.outside{stroke-dasharray:5 4}
-.graph .card{position:absolute;width:230px;height:66px;transform:translate(-50%,-50%)}
+.graph .card{position:absolute;width:230px;height:80px;transform:translate(-50%,-50%)}
 .graph .card.stub{opacity:.85;border-style:dashed;background:var(--canvas)}
 #slot-header{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:12px max(3vw,12px);border-bottom:1px solid var(--line)}
 #slot-main{padding:16px max(2vw,8px)}"})

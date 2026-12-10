@@ -100,6 +100,7 @@
 
 (def component
   {:name "linear"
+   :commands {"open-in-linear" {:when (fn [t] (= "issue" (:kind t))) :run (fn [t] [[:open (:url t)]])}}
    :server
    {:sources
     [{:name "linear-projects" :every 300

@@ -7,6 +7,9 @@
 
 (def component
   {:name "todoist"
+   :commands {"open-in-todoist" {:when (fn [t] (:todoist t)) :run (fn [t] [[:open (:todoist t)]])}
+              "open-todoist-inbox" {:when (fn [_ ctx] ((:current ctx) "todoist" "todoist/inbox"))
+                                    :run (fn [_ ctx] [[:open ((:current ctx) "todoist" "todoist/inbox")]])}}
    :schema {"todoist/linear-id" {:audience :user}
             "todoist/inbox" {:audience :user}}
    :rules '[[(ticket-task ?k ?task) [?k :ticket/source-id ?lid] [?task :todoist/linear-id ?lid]]

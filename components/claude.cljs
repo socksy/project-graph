@@ -37,6 +37,20 @@
 
 (def ^:private scanned (atom {}))
 
+(defn- ^:async earlier-launches
+  "Sessions the earlier version of the app started, from its launch log, as requests."
+  []
+  (let [fs (js-await (js/import "node:fs"))
+        edn (js-await (js/import "squint-cljs/src/squint/edn.js"))
+        file (str (.-HOME js/process.env) "/.local/state/project-graph/launches.edn")]
+    (if-not (.existsSync fs file) []
+            (vec (mapcat (fn [line]
+                           (let [{:keys [session-id key verb]} (.read_string edn line)
+                                 r (str "request:" session-id)]
+                             [{:e r :a "request/verb" :v verb} {:e r :a "request/ticket" :v key}
+                              {:e r :a "request/session" :v session-id} {:e r :a "request/outcome" :v "launched"}]))
+                         (filter seq (.split (.readFileSync fs file "utf8") "\n")))))))
+
 (defn- ^:async sessions [days]
   (let [fs (js-await (js/import "node:fs"))
         path (js-await (js/import "node:path"))
@@ -136,8 +150,21 @@
   (let [{:keys [execFile]} (js-await (js/import "node:child_process"))]
     (js-await (js/Promise. (fn [ok] (execFile (first argv) (vec (rest argv)) (fn [err _ stderr] (ok (when err (.trim (str stderr (.-message err))))))))))))
 
+(def commands
+  {"agent-resume-or-start" {:when (fn [t] (and t (or (seq (:sessions t)) (:can-start t))))
+                            :run (fn [t] (if-let [s (last (:sessions t))]
+                                           [[:request "resume" (:key t) (:id s)]]
+                                           [[:request "start" (:key t)]]))}
+   "agent-new-session" {:when (fn [t] (:can-start t)) :run (fn [t] [[:request "start" (:key t)]])}
+   "agent-list-sessions" {:when (fn [t] (and t (or (seq (:sessions t)) (:can-start t)))) :run (fn [_] [[:sessions]])}
+   "pr-review" {:when (fn [t] (and (:pr t) (not (contains? #{"merged" "closed"} (get-in t [:pr :state])))))
+                :run (fn [t] [[:request "review" (:key t)]])}
+   "pr-explain" {:when (fn [t] (:pr t)) :run (fn [t] [[:request "explain" (:key t)]])}
+   "claude-in-repo" {:run (fn [_] [[:request "claude" nil]])}})
+
 (def component
   {:name "claude"
+   :commands commands
    :schema (merge (into {} (map (fn [a] [a {:audience :user}])
                                 ["session/branch" "session/start" "session/end" "session/title" "session/cwd"
                                  "request/verb" "request/ticket" "request/session" "request/outcome" "request/at"]))
@@ -157,7 +184,8 @@
    :server
    {:sources
     [{:name "claude-sessions" :every 15
-      :poll ^:async (fn [ctx] {:scope "sessions" :facts (js-await (sessions (get-in ctx [:config :session-days] 60)))})}]
+      :poll ^:async (fn [ctx] {:scope "sessions" :facts (concat (js-await (sessions (get-in ctx [:config :session-days] 60)))
+                                                                (js-await (earlier-launches)))})}]
     :observers
     [{:watch "request-waiting"
       :added ^:async (fn [[r] ctx]

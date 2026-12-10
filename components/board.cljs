@@ -5,7 +5,7 @@
             ["./layout.mjs" :as layout]))
 
 (def card-w 230)
-(def card-h 66)
+(def card-h 80)
 
 (defn card
   "A ticket as a card. Every card has the ticket's key, so menus and keys find it."
@@ -35,7 +35,7 @@
             :let [cls (str "edge" (when (not= "done" (get-in nodes [from :state])) " open")
                            (when-not (and (contains? inside from) (contains? inside to)) " outside"))
                   {:keys [x y]} (last points)]]
-        [[:path {:class cls :d (layout/curve points)}]
+        [[:path {:class cls :data-from from :data-to to :d (layout/curve points)}]
          [:path {:class cls :style "stroke-dasharray:none" :fill "currentColor"
                  :d (str "M" (- x 4) " " (- y 7) " L" (+ x 4) " " (- y 7) " L" x " " y " Z")}]])]
      (for [k keys :let [{:keys [x y]} (get placed k) n (get nodes k)] :when n]

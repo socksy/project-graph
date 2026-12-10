@@ -252,6 +252,9 @@
 
 (def component
   {:name "tickets"
+   :commands {"open-ticket" {:run (fn [t ctx] [[:open (or (:url t) (first (first ((:q ctx) ["?u"] '[(viewed-project ?p) [?p :project/url ?u]]))))]])}
+              "show-description" {:when some? :run (fn [_] [[:describe]])}
+              "switch-project" {:run (fn [] (some-> (js/document.querySelector ".view-projects select") (.focus)) nil)}}
    :schema schema
    :rules rules
    :page
