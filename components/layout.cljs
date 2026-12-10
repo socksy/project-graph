@@ -145,8 +145,9 @@
   [points]
   (let [ps (vec points)
         n (count ps)
+        ;; At the ends the curve is pulled straight down, so it leaves and arrives vertically.
         tangent (fn [i] (if (or (zero? i) (= i (dec n)))
-                          {:x 0 :y (/ (- (:y (nth ps (min (dec n) (inc i)))) (:y (nth ps (max 0 (dec i))))) 2)}
+                          {:x 0 :y (* 1.5 (- (:y (nth ps (min (dec n) (inc i)))) (:y (nth ps (max 0 (dec i))))))}
                           {:x (/ (- (:x (nth ps (inc i))) (:x (nth ps (dec i)))) 2)
                            :y (/ (- (:y (nth ps (inc i))) (:y (nth ps (dec i)))) 2)}))]
     (str "M" (:x (first ps)) " " (:y (first ps))

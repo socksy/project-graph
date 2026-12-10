@@ -34,12 +34,15 @@
     [:div {:class "graph" :style (str "width:" width "px;height:" height "px")}
      [:svg {:width width :height height}
       (for [{:keys [from to points]} routes
-            :let [cls (str "edge" (when (not= "done" (get-in nodes [from :state])) " open")
+            :let [open? (not= "done" (get-in nodes [from :state]))
+                  cls (str "edge" (when open? " open")
                            (when-not (and (contains? inside from) (contains? inside to)) " outside"))
-                  {:keys [x y]} (last points)]]
-        [[:path {:class cls :data-from from :data-to to :d (layout/curve points)}]
-         [:path {:class cls :style "stroke-dasharray:none" :fill "currentColor"
-                 :d (str "M" (- x 4) " " (- y 7) " L" (+ x 4) " " (- y 7) " L" x " " y " Z")}]])]
+                  {:keys [x y]} (last points)
+                  ;; The line stops where the arrowhead starts.
+                  line (conj (vec (butlast points)) {:x x :y (- y 8)})]]
+        [[:path {:class cls :data-from from :data-to to :d (layout/curve line)}]
+         [:path {:class (str "head" (when open? " open")) :data-from from :data-to to
+                 :d (str "M" (- x 4.5) " " (- y 9) " L" (+ x 4.5) " " (- y 9) " L" x " " y " Z")}]])]
      (for [k keys :let [{:keys [x y]} (get placed k) n (get nodes k)] :when n]
        [:div {:style (str "position:absolute;left:" x "px;top:" y "px")}
         (card m n {:stub? (not (contains? inside k))})])]))
@@ -79,6 +82,6 @@
                     [:section {:class "ms" :id (str "ms-" (:id c))}
                      [:h2 (section-label c ts)]
                      (tickets-html m ts)])))}]}
-   :css ".graph .edge{color:var(--line)}.graph .edge.open{color:var(--hot)}
+   :css ".graph .head{fill:var(--line);stroke:none}.graph .head.open{fill:var(--hot)}
 .graph .card small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .view-title{order:-1;flex:1 1 16em}"})
