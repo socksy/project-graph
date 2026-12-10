@@ -253,11 +253,12 @@
             best (first (sort-by score (if (seq lined) lined cands)))]
         (focus-ticket! (:el best))))))
 
-;; Search: every word typed must appear in a ticket's key or title
+;; Search: every word typed must appear in a ticket's key, title or description
 
 (defn- search-words [] (filter seq (.split (.toLowerCase (.-value (el "find"))) (js/RegExp. "\\s+"))))
 (defn- matches? [k words]
-  (let [text (.toLowerCase (str k " " (:title (ticket k))))] (every? #(.includes text %) words)))
+  (let [text (.toLowerCase (str k " " (:title (ticket k)) " " ((:current (:ctx @env)) k "ticket/description")))]
+    (every? #(.includes text %) words)))
 
 (defn- show-matches! []
   (let [words (search-words) main (js/document.getElementById "slot-main")]
