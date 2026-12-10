@@ -8,11 +8,12 @@
 ;;
 ;; Body clauses are patterns [?e :attr ?v] (the attribute is always a constant), rule calls
 ;; (name ?x ...), (not clause ...), predicates [(f ?x ...)] and bindings [(f ?x ...) ?out].
-;; Several rules with one name are alternatives. Rules may recurse; negation may not reach back
-;; into a rule's own recursion.
+;; Several rules with one name are alternatives. Rules may recurse. A not may not reach back into
+;; its rule's own recursion, and the variables it shares with its rule must be bound before it.
 ;;
-;; Speed comes from knowing, for each rule, which attributes it reads: a change re-computes only
-;; the relations that read a changed attribute, and calls only their observers.
+;; Relations are worked out bottom-up: rules are put in dependency order once, and a relation is
+;; computed only after everything it reads, so a rule call is a lookup into a finished relation.
+;; A change re-computes only the relations that read a changed attribute.
 (ns datalog)
 
 (defn lvar? [x] (and (string? x) (.startsWith x "?")))
@@ -54,42 +55,75 @@
 (defn current [db e a]
   (some-> (.get (:eav db) e) (.get a)))
 
-;; Rules
+;; Clauses
 
 (defn- clause-kind [c]
-  (cond (list? c) (if (= "not" (first c)) :not :call)
+  (cond (list? c) (case (first c) "not" :not "absent" :absent "__delta__" :delta :call)
         (list? (first c)) (if (= 2 (count c)) :bind :pred)
         :else :pattern))
 
-(defn- rule-name [rule] (first (first rule)))
+(defn- vars-of [clause]
+  (filter lvar? (flatten clause)))
+
+;; Compiling rules
+
+(defn- without-nots
+  "Rules with every (not ...) replaced by (absent aux ?shared ...), where aux is a new rule whose
+  body is the not's. Nested nots are unfolded by working through a queue of rules."
+  [rules]
+  (loop [todo (vec rules) done [] n 0]
+    (if (empty? todo)
+      done
+      (let [[head & body] (first todo)
+            i (first (keep-indexed (fn [i c] (when (= :not (clause-kind c)) i)) body))]
+        (if (nil? i)
+          (recur (subvec todo 1) (conj done (first todo)) n)
+          (let [inner (rest (nth body i))
+                before (set (mapcat vars-of (take i body)))
+                after (set (mapcat vars-of (drop (inc i) body)))
+                shared (vec (distinct (filter #(contains? before %) (mapcat vars-of inner))))
+                late (first (filter #(and (not (contains? before %)) (contains? after %))
+                                    (mapcat vars-of inner)))
+                aux (str "not." (first head) "." n)
+                body* (vec body)]
+            (when late
+              (throw (js/Error. (str "In " (first head) ", bind " late " before the not that uses it"))))
+            (aset body* i (apply list "absent" aux shared))
+            (recur (into (subvec todo 1) [(into [head] body*) (into [(apply list aux shared)] inner)])
+                   done (inc n))))))))
 
 (defn- reads
-  "The attributes a clause reads directly, and the rules it calls, with whether through not."
-  [c]
-  (case (clause-kind c)
-    :pattern {:attrs [(second c)] :calls []}
-    :call {:attrs [] :calls [[(first c) false]]}
-    :not (let [inner (map reads (rest c))]
-           {:attrs (mapcat :attrs inner) :calls (map (fn [[n _]] [n true]) (mapcat :calls inner))})
-    {:attrs [] :calls []}))
-
-(defn- reads-all [clauses]
-  (let [rs (map reads clauses)]
-    {:attrs (mapcat :attrs rs) :calls (mapcat :calls rs)}))
+  "The attributes a rule body reads, and the rules it calls, each with whether it is negated."
+  [body]
+  {:attrs (keep #(when (= :pattern (clause-kind %)) (second %)) body)
+   :calls (keep #(case (clause-kind %) :call [(first %) false] :absent [(second %) true] nil) body)})
 
 (defn- reachable [graph from]
   (loop [todo [from] seen #{}]
     (if (empty? todo)
       seen
-      (let [n (first todo) more (remove #(contains? seen %) (get graph n []))]
+      (let [more (remove #(contains? seen %) (get graph (first todo) []))]
         (recur (concat (rest todo) more) (into seen more))))))
 
+(defn- dependency-order
+  "Groups of rules that reach each other, each after every group it reads."
+  [names closure]
+  (let [group-of (fn [n] (sort (cons n (filter #(contains? (get closure %) n) (get closure n)))))
+        groups (distinct (map group-of names))]
+    (loop [order [] placed #{} left groups]
+      (if (empty? left)
+        order
+        (let [ready? (fn [g] (every? #(or (contains? (set g) %) (contains? placed %))
+                                     (mapcat #(get closure %) g)))
+              next-g (first (filter ready? left))]
+          (recur (conj order next-g) (into placed next-g) (remove #(= % next-g) left)))))))
+
 (defn- compile-rules
-  "Groups rules by name, and works out what each relation reads, directly and through the rules it
-  calls. Rejects negation inside a recursion, which has no single meaning."
+  "Rules grouped by name and in dependency order, with what each relation reads, directly and
+  through the rules it calls. Rejects negation inside a recursion, which has no single meaning."
   [rules]
-  (let [by-name (group-by rule-name rules)
-        direct (into {} (map (fn [[n rs]] [n (map #(reads-all (rest %)) rs)]) by-name))
+  (let [by-name (group-by #(first (first %)) (without-nots rules))
+        direct (into {} (map (fn [[n rs]] [n (map #(reads (rest %)) rs)]) by-name))
         calls (into {} (map (fn [[n rs]] [n (distinct (map first (mapcat :calls rs)))]) direct))
         closure (into {} (map (fn [n] [n (reachable calls n)]) (keys by-name)))]
     (doseq [[n rs] direct
@@ -99,17 +133,13 @@
       (when (and negated? (contains? (get closure called) n))
         (throw (js/Error. (str "Rule " n " negates " called ", which depends on " n)))))
     {:rules by-name
-     ;; Rules that reach each other recurse together, and are worked out together.
-     :recursion (into {} (keep (fn [n] (when (contains? (get closure n) n)
-                                         [n (set (filter #(contains? (get closure %) n) (get closure n)))]))
-                               (keys by-name)))
+     :closure closure
+     :order (dependency-order (keys by-name) closure)
      :attrs (into {} (map (fn [n] [n (set (mapcat (fn [m] (mapcat :attrs (get direct m)))
                                                    (conj (get closure n) n)))])
                           (keys by-name)))}))
 
-;; Solving
-
-(declare relation)
+;; Solving one rule body
 
 (defn- resolve-term [b t]
   (if (and (lvar? t) (contains? b t)) (get b t) t))
@@ -150,23 +180,23 @@
   (or (get (:fns db) f) (get builtins f)
       (throw (js/Error. (str "Unknown function " f)))))
 
-(declare solve)
-
 (defn- step [db b c]
   (case (clause-kind c)
     :pattern (pattern-step db b c)
-    :call (call-step b (relation db (first c)) (rest c))
-    :not (if (empty? (solve db (rest c) [b])) [b] [])
+    :call (call-step b (.get (:cache db) (first c)) (rest c))
+    :delta (call-step b (.get (:delta db) (second c)) (drop 2 c))
+    :absent (let [tuple (mapv #(resolve-term b %) (drop 2 c))]
+              (if (.has (:keys (.get (:cache db) (second c))) (vkey tuple)) [] [b]))
     :pred (let [[f & args] (first c)]
             (if (apply (function db f) (map #(resolve-term b %) args)) [b] []))
     :bind (let [[f & args] (first c)]
             (if-let [b* (match b (second c) (apply (function db f) (map #(resolve-term b %) args)))]
               [b*] []))))
 
-(defn solve
-  "Every binding of variables that satisfies all the clauses, starting from the given bindings."
-  [db clauses bindings]
-  (reduce (fn [bs c] (.flatMap bs (fn [b] (vec (step db b c))))) (vec bindings) clauses))
+(defn- solve
+  "Every binding of variables that satisfies all the clauses. Every rule they call is worked out."
+  [db clauses]
+  (reduce (fn [bs c] (.flatMap bs (fn [b] (vec (step db b c))))) [{}] clauses))
 
 ;; Relations, each kept as its tuples plus an index by first value
 
@@ -185,43 +215,76 @@
       true)))
 
 (defn- head-tuples [db [_ & args] body]
-  (map (fn [b] (mapv #(resolve-term b %) args)) (solve db body [{}])))
+  (map (fn [b] (mapv #(resolve-term b %) args)) (solve db body)))
+
+(defn- calls-into? [group c]
+  (and (= :call (clause-kind c)) (contains? group (first c))))
+
+(defn- delta-variants
+  "A rule body once for each call into its own recursion, with that call reading only the tuples
+  that were new in the last round."
+  [group body]
+  (keep-indexed (fn [i c] (when (calls-into? group c)
+                            (let [b (vec body)] (aset b i (apply list "__delta__" c)) b)))
+                body))
 
 (defn- solve-group!
-  "Works out rules that recurse together: start from nothing, and repeat until a round adds no
-  tuple. Each round reads what the rounds before it found."
+  "Works out one group of rules, whose dependencies are already worked out. A group that recurses
+  is worked out semi-naively: the rules without recursion first, then rounds that each join only
+  against the previous round's new tuples, until a round adds nothing."
   [db group]
-  (let [{:keys [rules]} (:program db)
+  (let [rules (:rules (:program db))
+        cache (:cache db)
+        deltas (:delta db)
+        members (set group)
+        recursive? (fn [rule] (some #(calls-into? members %) (rest rule)))]
+    (doseq [m group]
+      (.set cache m (empty-index))
+      (let [d (empty-index)]
+        (doseq [[head & body] (remove recursive? (get rules m))
+                t (head-tuples db head body)]
+          (when (add-tuple! (.get cache m) t) (add-tuple! d t)))
+        (.set deltas m d)))
+    (loop [round (some recursive? (mapcat #(get rules %) group))]
+      (when round
+        (let [news (mapv (fn [m]
+                           (let [n (empty-index)]
+                             (doseq [[head & body] (filter recursive? (get rules m))
+                                     variant (delta-variants members body)
+                                     t (head-tuples db head variant)]
+                               (when-not (.has (:keys (.get cache m)) (vkey t)) (add-tuple! n t)))
+                             [m n]))
+                         group)]
+          (doseq [[m n] news]
+            (doseq [t (:tuples n)] (add-tuple! (.get cache m) t))
+            (.set deltas m n))
+          (recur (some (fn [[_ n]] (pos? (count (:tuples n)))) news)))))))
+
+(defn- ensure!
+  "Works out, in dependency order, every relation that the named ones read and that is not
+  already worked out."
+  [db names]
+  (let [{:keys [closure order]} (:program db)
+        needed (set (mapcat #(conj (get closure %) %) names))
         cache (:cache db)]
-    (doseq [m group] (.set cache m (empty-index)))
-    (loop []
-      (let [found (mapv (fn [m] [m (vec (mapcat (fn [[head & body]] (head-tuples db head body))
-                                                 (get rules m)))])
-                        group)
-            added (count (filter true? (mapcat (fn [[m ts]] (map #(add-tuple! (.get cache m) %) ts))
-                                               found)))]
-        (when (pos? added) (recur))))))
+    (doseq [group order]
+      (when (and (some #(contains? needed %) group)
+                 (some #(not (.has cache %)) group))
+        (solve-group! db group)))))
 
 (defn relation
   "The tuples of a rule, worked out once and kept until a fact it reads changes."
   [db n]
-  (let [cache (:cache db)]
-    (or (.get cache n)
-        (let [{:keys [rules recursion]} (:program db)]
-          (if-let [group (get recursion n)]
-            (do (solve-group! db group) (.get cache n))
-            (let [idx (empty-index)]
-              (doseq [[head & body] (get rules n)
-                      t (head-tuples db head body)]
-                (add-tuple! idx t))
-              (.set cache n idx)
-              idx))))))
+  (ensure! db [n])
+  (.get (:cache db) n))
 
 (defn q
-  "Tuples of the find variables for every solution of the clauses."
+  "Tuples of the find variables for every solution of the clauses. Clauses may call rules but not
+  use not; put a not in a rule."
   [db find clauses]
+  (ensure! db (keep #(when (= :call (clause-kind %)) (first %)) clauses))
   (let [out (js/Map.)]
-    (doseq [b (solve db clauses [{}])]
+    (doseq [b (solve db clauses)]
       (let [tuple (mapv #(resolve-term b %) find)]
         (.set out (vkey tuple) tuple)))
     (js/Array.from (.values out))))
@@ -237,6 +300,7 @@
    :fns (or fns {})
    :program (compile-rules (or rules []))
    :cache (js/Map.)
+   :delta (js/Map.)
    :observers #js []
    :log #js []})
 

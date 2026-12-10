@@ -65,6 +65,26 @@
 (check "calling an undefined rule is refused"
   #(assert/throws (fn [] (d/create {:rules '[[(p ?x) (q ?x)]]})) #"no definition"))
 
+(check "a not that uses a variable bound only after it is refused"
+  #(assert/throws (fn [] (d/create {:rules '[[(p ?x) (not [?y :a ?x]) [?x :b ?y]]]})) #"bind \?y before"))
+
+(check "nested nots: tickets with no open blocker"
+  #(let [x (d/create {:rules '[[(unblocked ?t) [?t :ticket/state _]
+                                (not [?b :blocks ?t] (not [?b :ticket/state :done]))]]})]
+     (d/transact! x (facts ["A" "ticket/state" "todo"] ["B" "ticket/state" "todo"] ["C" "ticket/state" "done"]
+                           ["B" "blocks" "A"] ["C" "blocks" "B"]))
+     (same (:tuples (d/relation x "unblocked")) [["B"] ["C"]])
+     (d/transact! x (facts ["B" "ticket/state" "done"]))
+     (same (:tuples (d/relation x "unblocked")) [["A"] ["B"] ["C"]])))
+
+(check "mutual recursion: even and odd steps along a chain"
+  #(let [x (d/create {:rules '[[(even ?n) [?n :start true]]
+                               [(even ?n) [?m :next ?n] (odd ?m)]
+                               [(odd ?n) [?m :next ?n] (even ?m)]]})]
+     (d/transact! x (facts ["0" "start" true] ["0" "next" "1"] ["1" "next" "2"] ["2" "next" "3"]))
+     (same (:tuples (d/relation x "even")) [["0"] ["2"]])
+     (same (:tuples (d/relation x "odd")) [["1"] ["3"]])))
+
 (check "observers run only when what they read changes"
   #(let [x (db) ring (atom []) done (atom [])]
      (d/observe! x "ring-items" (fn [ts] (swap! ring conj ts)))
