@@ -1,6 +1,9 @@
-# Design: everything is facts
+# Design: essential state, derived relations, feeders and observers
 
 Status: proposal. Nothing here is built yet.
+
+The terms come from Moseley and Marks, ["Out of the Tar Pit"](https://curtclifton.net/papers/MoseleyMarks06a.pdf)
+(2006), section 9.1.
 
 ## Why
 
@@ -11,152 +14,139 @@ minutes, renders HTML and throws it all away. The page keeps its own state in a 
 - the past is lost, so the progress chart has to rebuild history from GitHub's dates;
 - what happened is hard to see: there is no record of key presses, clicks, or what they led to.
 
-This design replaces all of that with one idea, from "Out of the Tar Pit": the only state is a log of
-facts. Everything else is derived from it by pure functions, and side effects happen at the edges.
+## The four parts
 
-## Facts
+**Essential state** is what could not be worked out from anything else: what you did, and what the
+app saw in the outside world. It is the only thing stored.
 
-A fact is a value: `[entity attribute value]`, plus when it was recorded and where it came from.
+**Derived relations** are everything that can be worked out from essential state, defined in terms of
+it and of each other, with pure functions. They are never stored as facts.
 
-```clojure
-{:e "ABC-2802" :a :ticket/state :v :in-review     :at 1765370000000 :from :linear}
-{:e 4711       :a :press/key    :v "a"            :at 1765370001234 :from :keyboard}
-{:e :keyboard  :a :keys/typed   :v ["SPC" "a"]    :at 1765370001234 :from :rules}
-```
+**Feeders** turn input into essential state, and do nothing else.
 
-Facts are only ever added. Nothing is updated or deleted.
+**Observers** watch one derived relation each and act when its value changes: draw part of the
+screen, open a browser, start Claude.
 
-Something that *happens*, such as a key press, is a new entity each time (`4711` above). Something
-that *is*, such as the keys typed so far, is an attribute of a lasting entity, whose value changes.
+Separate from all four are **hints**: which derived relations to cache, which to keep indexed, which
+to work out eagerly. Hints change how fast the app is, never what it does.
 
-**A newer fact replaces an older one for the same entity and attribute.** That is the only rule
-about replacement: the current value of `ABC-2802`'s state is the newest `:ticket/state` fact about
-`ABC-2802`. Older facts stay in the log, so history is there to query.
+## Essential state
 
-An attribute with many values, such as which tickets a ticket blocks, holds the whole set as its
-value. The newest set replaces the old one, the same as any other value.
-
-## Four kinds of function
-
-Inputs, rules, views and observers. Rules, views and observers each declare the attributes they
-**read**, optionally for one entity (see "What gets re-run").
-
-**Inputs** turn the outside world into facts and do nothing else.
-
-- The keyboard and pointer: `:key/pressed`, `:pointer/at`, `:pointer/down`, `:pointer/up`.
-- The pollers: Linear (tickets, blockers, milestones), GitHub (PR states), Todoist (tasks), and
-  Claude's transcripts (sessions). Each poll records only what changed since the last one.
-
-**Rules** are pure functions from facts to new facts: when facts like these arrive, add this fact.
-They give raw facts meaning.
-
-- A key-sequence rule reads `:key/pressed` facts and records `:keys/typed ["SPC" "a"]` while a
-  sequence is unfinished, then a meaningful fact when it completes, such as a review request.
-- A drag rule reads pointer facts and records the drag's current position while it is under
-  way, then where the thing was dropped when the pointer comes up.
-
-- A ticket whose PR has merged counts as done, even while Linear still says "in review".
-
-Rules may lead to each other, in loops too. A fact that does not change a current value triggers
-nothing, so any loop stops once the values settle, as recursive rules do in Datalog. A step limit
-per input catches a set of rules that never settles, and reports it instead of hanging the page.
-
-**Views** are pure functions from the current values they read to what is on screen. They are given
-those values, not the log.
-
-- The keyboard ring is a view of an unfinished key sequence. It is not state: when the sequence
-  finishes or is cancelled, the query stops matching and the ring is gone.
-- A dragged thing's position is "where the drag under way has it, or else where it was last put".
-  This takes over the role of the override map in the pitch app, as a query rather than a stored
-  layer, so it can never be left behind or go stale.
-
-**Observers** watch for facts and act on the world, and record what they saw as new facts.
-
-- A review request leads to Ghostty opening with `/simpler-review`, recorded as a launch fact.
-- Opening a link leads to the browser opening.
-- Sending durable facts to the server is one more observer (see below).
-
-## What gets re-run
-
-Every rule, view and observer says what it reads:
+Essential state is a log of facts. A fact is `[entity attribute value]`, plus when it was recorded and
+which feeder recorded it:
 
 ```clojure
-{:view :ring        :reads [[:keyboard :keys/typed]]}
-{:view :ticket-card :reads [[ticket :ticket/*] [ticket :pr/*]]}   ; one per ticket on screen
-{:rule :done-by-pr  :reads [[:any :pr/state]]}
+{:e "ABC-2802" :a :ticket/state :v :in-review :at 1765370000000 :from :linear}
+{:e 4711       :a :press/key    :v "a"        :at 1765370001234 :from :keyboard}
 ```
 
-The runtime keeps an index from attribute (and entity) to whoever reads it. A new fact that changes
-a current value re-runs only what its entity and attribute match: one card when one PR merges, the
-ring when a key is pressed. Views may read other views' results, so derived values are shared rather
-than worked out twice.
+Facts are only ever added. A newer fact replaces an older one for the same entity and attribute, and
+the older one stays in the log as history. An attribute with many values, such as which tickets a
+ticket blocks, holds the whole set as its value.
 
-## Requests have a lifecycle, made of facts
+Something that *happens*, such as a key press, is a new entity each time (`4711` above), so pressing
+`g` twice is two facts.
 
-Something you ask for is an entity of its own, and its progress is facts about it:
+What counts as essential:
 
-```clojure
-{:e #uuid "…" :a :request/kind    :v :review}
-{:e #uuid "…" :a :request/ticket  :v "ABC-2802"}
-{:e #uuid "…" :a :request/session :v #uuid "…"}   ; added by the server once Claude is running
-```
+- **What you did**: key presses, clicks, drags, and the requests they amount to, such as "review
+  ABC-2802".
+- **What the app saw**: tickets, blockers and milestones from Linear, PR states from GitHub, tasks
+  from Todoist, sessions from Claude's transcripts. The paper speaks of input "directly by a user";
+  these are input from the outside world, and nothing in the app could derive them.
+- **Responses from the world**: Claude started for a request, and here is its session.
 
-"Under way" and "done" are derived: a request with no session yet is under way. A gesture works the
-same way: it is under way while it has a start and no end.
+Nothing else is stored. In particular, nothing derived is ever written back as a fact.
 
-## Durability
+## Feeders
 
-Some attributes only matter on this page, such as where the pointer is. Others have to outlive it,
-such as a review request. This is declared once, **per attribute**, in a schema:
+A feeder turns one kind of input into facts:
 
-```clojure
-{:pointer/at      {}
- :keys/typed      {}
- :request/kind    {:durable true}
- :request/ticket  {:durable true}}
-```
+- the keyboard and pointer;
+- the pollers for Linear, GitHub, Todoist and the transcripts, each recording only what changed since
+  its last poll;
+- the observers that act on the world, when the world answers (see below).
 
-Facts with a durable attribute are sent to the server, which appends them to its log, a plain EDN
-file. A durable fact the server has not echoed back yet is unconfirmed. That is derived by comparing
-the page's log with the server's, so there is no "pending" store.
+Turning raw input into what it means is part of feeding. When a drag ends, the pointer feeder records
+where the thing was dropped. When a key sequence completes, the keyboard feeder records the request
+it amounts to, such as `{:request/kind :review :request/ticket "ABC-2802"}`.
 
-Facts that come from the server's pollers are durable by being in its log.
+## Derived relations
 
-**Open question:** the word. "durable" is close, but a single true/false may be too coarse. Two
-attributes might want different lifetimes: gone on reload, kept on this machine, kept on the server.
-Settle this before building.
+Each derived relation has a name and a definition in terms of essential state and other derived
+relations:
+
+- `ticket-done?`: Linear says done, or the ticket's PR has merged.
+- `keys-typed`: the key sequence under way, if any.
+- `ring-items`: what the keyboard ring shows, from `keys-typed` and the selected ticket.
+- `drag-under-way`: a drag with a start and no end.
+- `block-position`: where a drag under way has it, or else where it was last put. This takes over the
+  role of the pitch app's override map, as a definition rather than a stored layer, so it cannot be
+  left behind or go stale.
+- `request-status`: a request with no session yet is under way.
+
+Because each definition names what it is made from, the dependencies between relations are known
+from the definitions themselves. Nothing declares them separately.
+
+**The one exception.** Section 7.2.2 of the paper allows keeping derived state when it depends on "a
+whole series of user inputs over time, and its own previous values". Its example is a computer
+opponent's position in a game. `keys-typed` is this kind: it is most naturally a fold over key
+presses, each step depending on the last. It may be kept as running state, and is still never written
+to the log.
+
+## Observers
+
+An observer names one derived relation and is called with its new value whenever that value changes.
+The paper describes observers as both "live-queries" and "triggers".
+
+- Each part of the screen is an observer: the ring observes `ring-items`; the card for a ticket
+  observes `(card "ABC-2802")`. Only the parts whose relation changed are redrawn.
+- Starting Claude observes requests that are under way, and when Claude is running, feeds back the
+  session as a response.
+- Sending essential state to the server is an observer too (see below).
+
+An observer never records what it observed. It may only feed back something new from outside, such
+as Claude's response. Because nothing derived is ever written back, there are no loops.
 
 ## The page and the server
 
-Both run the same model: a log, rules, views, observers.
+Both have the same four parts.
 
-- The server's log holds durable facts: everything the pollers saw, and every request you made.
-  It pushes new facts to the page as they arrive.
-- The page's log holds the server's facts plus its own local ones. Its views draw the screen.
+- **The server** keeps the essential state that must outlive the page, in an append-only EDN file:
+  everything the pollers saw, and every request. It pushes new facts to the page as they arrive.
+- **The page** keeps the server's facts plus its own, such as key presses and pointer movements, and
+  derives the screen from them.
+
+Which attributes go to the server is declared once, per attribute, in the schema. A fact the server
+has not echoed back yet is unconfirmed, which is itself a derived relation.
+
+**Open question:** what to call that per-attribute declaration. Everything in essential state is
+essential; the question is only which of it must outlive the page.
 
 ## Debugging
 
-- The log is the whole truth. Any screen, including a drag halfway through, can be rebuilt by
-  replaying it.
-- Every function except inputs and observers is pure, so it is tested with plain data and no
-  rendering or mocks.
+- Essential state is the whole truth. Any screen, including a drag halfway through, can be rebuilt by
+  replaying the log.
+- Derived relations are pure, so each is tested with plain data and no rendering or mocks.
+- An error in a definition never corrupts anything: fix the definition and every relation is right
+  again, because nothing derived was stored. The paper makes the same point in section 9.2.1.
 - A bug report can be a copy of the log.
 
 ## Costs
 
-- **The read index has to be right.** A view that reads something it did not declare will not
-  update when that changes. Checking reads against what a view actually touches, in development,
-  would catch this.
-- **High-rate facts need trimming.** Pointer facts come 60 times a second. Only the newest one per
-  entity and attribute matters to any view, so the page can drop older ones that are not durable.
-- **Graph layout.** Graphviz output becomes data (`dot -Tjson`) so the page draws graphs from facts,
-  rather than the server sending finished SVG.
+- **Relations must update incrementally.** Working out every relation again from the whole log on
+  each pointer move will not keep up. Keeping them up to date as facts arrive is the job of the
+  infrastructure, steered by hints.
+- **Frequent input needs trimming.** Pointer facts come 60 times a second, and nothing needs old
+  ones once the page is done with them.
+- **Graph layout.** Graphviz output becomes data (`dot -Tjson`), so the graphs are drawn by observers
+  of derived relations, rather than the server sending finished SVG.
 
 ## Order of work
 
-1. The server's log, the pollers recording facts, and pushing new facts to the page. The page still
+1. The server's log, the pollers as feeders, and pushing new facts to the page. The page still
    renders as it does now, but updates by itself.
-2. The page's own log, rules and views, starting with the keyboard ring and the command list,
-   which are already driven by data.
-3. Graph layout as data, and the graphs drawn as views.
-4. Your own `commands.cljs` grows into rules, views and observers of your own.
+2. The page's own feeders, derived relations and observers, starting with the keyboard ring and the
+   command list, which are already driven by data.
+3. Graph layout as data, and the graphs drawn by observers.
+4. Your own `commands.cljs` grows into derived relations and observers of your own.
