@@ -3,12 +3,14 @@
 (ns theme)
 
 (defn- apply-theme! [theme]
-  (set! (.. js/document -documentElement -dataset -theme) theme)
-  (try (.setItem js/localStorage "graph-theme" theme) (catch :default _ nil)))
+  (set! (.. js/document -documentElement -dataset -theme) theme))
 
-(defn- saved-theme []
-  (or (try (.getItem js/localStorage "graph-theme") (catch :default _ nil))
-      (if (.-matches (js/matchMedia "(prefers-color-scheme: dark)")) "dark" "light")))
+;; A toggle lasts until the page reloads or the system's setting changes.
+(defn- follow-system! [ctx]
+  (let [dark (js/matchMedia "(prefers-color-scheme: dark)")
+        record! #((:record! ctx) [{:e "theme" :a "theme/name" :v (if (.-matches dark) "dark" "light")}])]
+    (.addEventListener dark "change" record!)
+    (record!)))
 
 (defn- toggle! [ctx]
   ((:record! ctx) [{:e "theme" :a "theme/name" :v (if (= "dark" ((:current ctx) "theme" "theme/name")) "light" "dark")}]))
@@ -18,7 +20,7 @@
    :commands {"toggle-theme" {:run (fn [_ ctx] (toggle! ctx) nil)}}
    :rules '[[(theme ?t) [theme :theme/name ?t]]]
    :page
-   {:sources [{:name "theme" :start (fn [ctx] ((:record! ctx) [{:e "theme" :a "theme/name" :v (saved-theme)}]))}]
+   {:sources [{:name "theme" :start follow-system!}]
     :observers [{:watch "theme" :added (fn [[t] _] (apply-theme! t))}]
     :views [{:name "theme" :slot "header" :watch "theme"
              :render (fn [[[t]] ctx]
