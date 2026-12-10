@@ -78,4 +78,5 @@
                      [:h2 (section-label c ts)]
                      (tickets-html m ts)])))}]}
    :css ".graph .edge{color:var(--line)}.graph .edge.open{color:var(--hot)}
-.graph .card small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"})
+.graph .card small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.view-title{order:-1;flex:1 1 16em}"})
