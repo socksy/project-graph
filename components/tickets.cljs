@@ -9,7 +9,12 @@
 ;;     assignee, mine, project, milestone, parent, blocks (the tickets it blocks), links,
 ;;     source-id (the tracker's own id), description, created, updated, completed
 ;;
-;; github, claude and todoist add to the board when they are there.
+;; Other components add to the board by defining these relations; each is optional:
+;;   pr-row         ?url ?number ?title ?state ?checks ?created ?merged ?closed ?head ?author ?repo
+;;   ticket-pr      ?ticket ?url ?number ?state
+;;   review-request ?url             (PRs waiting on your review)
+;;   session-row    ?ticket ?session ?end ?title
+;;   ticket-task    ?ticket ?url     (a task tracking the ticket)
 (ns tickets)
 
 (def schema
@@ -29,33 +34,31 @@
     [(viewed-project ?p) (not [view :view/project _]) [?p :project/rank 0]]
     [(shown ?k) (viewed-project ?p) [?k :ticket/project ?p]]
     [(shown ?k) (viewed-project ?p) [?b :ticket/project ?p] [?k :ticket/blocks ?b]]
-    [(ticket-row ?k ?title ?state ?owner ?mine ?milestone ?parent ?created ?updated ?completed ?url ?branch ?project ?lid)
+    [(ticket-row ?k ?title ?state ?owner ?mine ?milestone ?parent ?created ?updated ?completed ?url ?branch ?project)
      (shown ?k) [?k :ticket/title ?title] [?k :ticket/status ?state] [(not= ?state "canceled")]
      [(get-else ?k :ticket/assignee nil) ?owner] [(get-else ?k :ticket/mine false) ?mine]
      [(get-else ?k :ticket/milestone nil) ?milestone] [(get-else ?k :ticket/parent nil) ?parent]
      [(get-else ?k :ticket/created nil) ?created] [(get-else ?k :ticket/updated nil) ?updated]
      [(get-else ?k :ticket/completed nil) ?completed] [(get-else ?k :ticket/url nil) ?url]
-     [(get-else ?k :ticket/branch nil) ?branch] [?k :ticket/project ?project] [(get-else ?k :ticket/source-id nil) ?lid]]
+     [(get-else ?k :ticket/branch nil) ?branch] [?k :ticket/project ?project]]
     [(block-edge ?a ?b) (shown ?a) (shown ?b) [?a :ticket/blocks ?b]]
     [(milestone-row ?m ?name ?order ?target) (viewed-project ?p) [?m :milestone/project ?p] [?m :milestone/name ?name]
      [(get-else ?m :milestone/order 0) ?order] [(get-else ?m :milestone/target nil) ?target]]
     [(project-row ?p ?name ?url ?started ?target) (viewed-project ?p) [?p :project/name ?name]
      [(get-else ?p :project/url nil) ?url] [(get-else ?p :project/started nil) ?started]
-     [(get-else ?p :project/target nil) ?target]]
-    [(pr-row ?u ?number ?title ?state ?checks ?created ?merged ?closed ?head ?author ?repo)
-     [?u :pr/number ?number] [?u :pr/state ?state] [(get-else ?u :pr/title "") ?title]
-     [(get-else ?u :pr/checks nil) ?checks] [(get-else ?u :pr/created nil) ?created]
-     [(get-else ?u :pr/merged nil) ?merged] [(get-else ?u :pr/closed nil) ?closed]
-     [(get-else ?u :pr/head nil) ?head] [(get-else ?u :pr/author nil) ?author] [(get-else ?u :pr/repo nil) ?repo]]])
+     [(get-else ?p :project/target nil) ?target]]])
 
-;; What the board views watch. The last four come from optional components.
+;; What the board views watch. The last five come from optional components.
 (def watched ["project-row" "milestone-row" "ticket-row" "block-edge" "pr-row" "ticket-pr" "review-request" "session-row" "ticket-task"])
 
 ;; The model
 
 (def ^:private pr-rank {"open" 0 "draft" 0 "merged" 1})
 
-(defn- pick-pr [prs] (first (sort-by #(- (get pr-rank (:state %) 2) (/ (:number %) 1e7)) prs)))
+(defn pick-pr
+  "A ticket's PR among those linked to it: an open or draft one before a merged one before a closed
+  one, and the newest of those."
+  [prs] (first (sort-by #(- (get pr-rank (:state %) 2) (/ (:number %) 1e7)) prs)))
 
 (def ^:private day-ms 86400000)
 
@@ -77,12 +80,12 @@
         pr-of (group-by first (get rows "ticket-pr"))
         sessions (group-by first (get rows "session-row"))
         tasks (into {} (map (fn [[k t]] [k t]) (get rows "ticket-task")))
-        issues (for [[k title state owner mine milestone parent created updated completed url branch project lid]
+        issues (for [[k title state owner mine milestone parent created updated completed url branch project]
                      (get rows "ticket-row")]
                  {:key k :kind "issue" :title title :state state :owner owner :mine? mine
                   :cluster (cond (not= project pid) "ext" milestone milestone :else "none")
                   :parent parent :created-at created :updated-at updated :completed-at completed :url url
-                  :branch branch :linear-id lid})
+                  :branch branch})
         keys (set (map :key issues))
         ;; Only edges between tickets on the board: a canceled ticket blocks nothing.
         edges (vec (filter (fn [[a b]] (and (contains? keys a) (contains? keys b))) (get rows "block-edge")))
@@ -103,7 +106,7 @@
                           :parent (when (contains? keys (:parent n)) (:parent n))
                           :recent? (boolean (and (:updated-at n) (> (js/Date.parse (:updated-at n)) (- now day-ms))))
                           :mismatch (mismatch n)
-                          :todoist (some->> (get tasks (:linear-id n)) (str "https://app.todoist.com/app/task/"))
+                          :todoist (get tasks (:key n))
                           :can-start (boolean (and (= "issue" (:kind n)) (:branch n))))))
         nodes (into {} (map (fn [n] [(:key n) (finish n)]) (concat issues review-nodes)))
         nodes (into {} (map (fn [[k n]] [k (assoc n :blocked-by (vec (remove #(= "done" (get-in nodes [% :state]))

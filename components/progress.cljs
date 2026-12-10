@@ -83,9 +83,8 @@
 (defn- meter [{:keys [id name done review draft total target days-late mine-open]}]
   [:li [:a {:href (str "#ms-" id)} name] [:span {:class "num"} (str done "/" total)]
    [:span {:class "meter" :role "img" :aria-label (str done " of " total " done, " review " in review, " draft " in a draft PR")}
-    [:i {:class "done" :style (str "width:" (share done total) "%")}]
-    [:i {:class "review" :style (str "width:" (share review total) "%")}]
-    [:i {:class "draft" :style (str "width:" (share draft total) "%")}]]
+    (for [[k n] [["done" done] ["review" review] ["draft" draft]] :when (pos? n)]
+      [:i {:class k :style (str "width:" (share n total) "%")}])]
    [:span {:class (str "due" (when days-late " late"))}
     (interpose " · " (remove nil? [(when (pos? review) (str review " in review"))
                                    (when (pos? draft) (str draft " draft PR" (when (> draft 1) "s")))
@@ -100,8 +99,9 @@
    {:views
     [{:name "progress" :watch t/watched
       :render (fn [rows _]
-                (let [m (t/model rows (js/Date.now))
-                      {:keys [weeks target milestones] :as p} (t/progress m (js/Date.now))
+                (let [now (js/Date.now)
+                      m (t/model rows now)
+                      {:keys [weeks target milestones] :as p} (t/progress m now)
                       {done "done" review "review" draft "draft" open "open"} (last weeks)]
                   [:section {:class "ms progress"} [:h2 "Progress"]
                    [:div {:class "progress-grid"}
@@ -119,4 +119,4 @@
                                                   [:td (get w "draft")] [:td (get w "open")]])]]]])]
                     [:ul {:class "meters"} (for [ms milestones] (meter ms))]]]))}]}
    ;; The chart scales with its width, keeping its proportions.
-   :css ".burnup{height:auto}.burnup svg{position:static;width:100%;height:auto}"})
+   :css ".burnup{position:relative}.burnup svg{display:block;width:100%;height:auto;overflow:visible}"})

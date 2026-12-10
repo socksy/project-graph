@@ -13,22 +13,24 @@
 (defn- latest [t] (last (:sessions t)))
 (defn- day [s] (.slice (or (:end s) "") 5 10))
 
+(defn- session-sub [t] (if (seq (:sessions t)) (str "latest " (day (latest t))) "new session"))
+(defn- pr-sub [t] (if (:pr t) (str "#" (get-in t [:pr :number]) " " (get-in t [:pr :state])) "no PR"))
+(defn- linear-sub [t] (if (= "issue" (:kind t)) (:key t) "no issue"))
+(defn- todoist-sub [t] (if (:todoist t) "task" "no task"))
+
+;; A :name or :sub is a string, or a function of the ticket.
 (def slices
-  [{:name "Resume" :cmd "agent-resume-or-start" :hotkey "r" :angle (at 0)
-    :label (fn [t] (if (seq (:sessions t)) "Resume" "Start"))
-    :sub (fn [t] (if (seq (:sessions t)) (str "latest " (day (latest t))) "new session"))}
-   {:name "Explain" :cmd "pr-explain" :hotkey "e" :angle (at 1) :sub (fn [] "/grok")}
-   {:name "Todoist" :cmd "open-in-todoist" :hotkey "t" :angle (at 2) :sub (fn [t] (if (:todoist t) "task" "no task"))}
-   {:name "GitHub" :cmd "open-in-github" :hotkey "g" :angle (at 3)
-    :sub (fn [t] (if (:pr t) (str "#" (get-in t [:pr :number]) " " (get-in t [:pr :state])) "no PR"))}
-   {:name "Linear" :cmd "open-in-linear" :hotkey "l" :angle (at 4) :sub (fn [t] (if (= "issue" (:kind t)) (:key t) "no issue"))}
-   {:name "Details" :cmd "show-description" :hotkey "d" :angle (at 5) :sub (fn [] "description")}
-   {:name "Review" :cmd "pr-review" :hotkey "v" :angle (at 6) :sub (fn [] "/simpler-review")}])
+  [{:name (fn [t] (if (seq (:sessions t)) "Resume" "Start")) :sub session-sub :cmd "agent-resume-or-start" :hotkey "r" :angle (at 0)}
+   {:name "Explain" :sub "/grok" :cmd "pr-explain" :hotkey "e" :angle (at 1)}
+   {:name "Todoist" :sub todoist-sub :cmd "open-in-todoist" :hotkey "t" :angle (at 2)}
+   {:name "GitHub" :sub pr-sub :cmd "open-in-github" :hotkey "g" :angle (at 3)}
+   {:name "Linear" :sub linear-sub :cmd "open-in-linear" :hotkey "l" :angle (at 4)}
+   {:name "Details" :sub "description" :cmd "show-description" :hotkey "d" :angle (at 5)}
+   {:name "Review" :sub "/simpler-review" :cmd "pr-review" :hotkey "v" :angle (at 6)}])
 
 (def spc-menu
   [{:key "a" :name "agent"
-    :actions [{:key "r" :cmd "agent-resume-or-start" :name (fn [t] (if (seq (:sessions t)) "resume" "start"))
-               :sub (fn [t] (if (seq (:sessions t)) (str "latest " (day (latest t))) "new session"))}
+    :actions [{:key "r" :cmd "agent-resume-or-start" :name (fn [t] (if (seq (:sessions t)) "resume" "start")) :sub session-sub}
               {:key "n" :cmd "agent-new-session" :name "new" :sub "fresh session"}
               {:key "s" :cmd "agent-list-sessions" :name "sessions" :sub (fn [t] (if t (str (count (:sessions t))) ""))}
               {:key "v" :cmd "pr-review" :name "review" :sub "/simpler-review"}
@@ -36,9 +38,9 @@
               {:key "a" :cmd "claude-in-repo" :name "claude" :sub "in the repo"}]}
    {:key "o" :name "open"
     :actions [{:key "o" :cmd "open-ticket" :name "open it" :sub (fn [t] (if t (if (= "issue" (:kind t)) "Linear" "GitHub") "project"))}
-              {:key "l" :cmd "open-in-linear" :name "Linear" :sub (fn [t] (if (= "issue" (:kind t)) (:key t) "no issue"))}
-              {:key "g" :cmd "open-in-github" :name "GitHub" :sub (fn [t] (if (:pr t) (str "#" (get-in t [:pr :number]) " " (get-in t [:pr :state])) "no PR"))}
-              {:key "t" :cmd "open-in-todoist" :name "Todoist" :sub (fn [t] (if (:todoist t) "task" "no task"))}
+              {:key "l" :cmd "open-in-linear" :name "Linear" :sub linear-sub}
+              {:key "g" :cmd "open-in-github" :name "GitHub" :sub pr-sub}
+              {:key "t" :cmd "open-in-todoist" :name "Todoist" :sub todoist-sub}
               {:key "d" :cmd "show-description" :name "description" :sub "K"}]}
    {:key "p" :name "project"
     :actions [{:key "p" :cmd "switch-project" :name "switch" :sub "project"}
@@ -97,7 +99,7 @@
                 (when (and @moved (< pass 500)) (recur (inc pass)))))
             [leader (into {} (map (fn [[k v]] [k (mod v 360)]) @at))]))))
 
-(defn- angle-gap [a b] (js/Math.abs (- (mod (+ (- a b) 540) 360) 180)))
+(defn- angle-gap [a b] (js/Math.abs (signed-gap b a)))
 (defn- pt [a r] (str (.toFixed (* (js/Math.cos (* a RAD)) r) 1) " " (.toFixed (* (js/Math.sin (* a RAD)) r) 1)))
 (defn- arc [r0 r1 a0 a1]
   (str "M" (pt a0 r0) "L" (pt a0 r1) "A" r1 " " r1 " 0 0 1 " (pt a1 r1) "L" (pt a1 r0) "A" r0 " " r0 " 0 0 0 " (pt a0 r0) "Z"))
@@ -285,10 +287,10 @@
 
 ;; Drawing the menus
 
-(defn- wedge [c]
-  (let [a0 (+ (* (- c (/ SPAN 2)) RAD) 0.025) a1 (- (* (+ c (/ SPAN 2)) RAD) 0.025)
-        p (fn [a r] (str (.toFixed (* (js/Math.cos a) r) 1) " " (.toFixed (* (js/Math.sin a) r) 1)))]
-    (str "M" (p a0 HUB) "L" (p a0 RIM) "A" RIM " " RIM " 0 0 1 " (p a1 RIM) "L" (p a1 HUB) "A" HUB " " HUB " 0 0 0 " (p a0 HUB) "Z")))
+(defn- wedge [c] (arc HUB RIM (+ (- c (/ SPAN 2)) 1.43) (- (+ c (/ SPAN 2)) 1.43)))
+
+(defn- highlight-class [ok hi?] (cond (and hi? ok) " hi" ok "" :else " off"))
+(defn- n-sessions [n] (str n " session" (when (not= 1 n) "s")))
 
 (defn- slice-at [dx dy]
   (if (< (js/Math.hypot dx dy) HUB) -1
@@ -298,14 +300,14 @@
 (defn- pie-svg [tk hi]
   (let [n (count (:sessions tk))]
     (str (apply str (map-indexed
-                     (fn [i s] (let [ok (applies? (:cmd s) tk) c (cond (and (= i hi) ok) " hi" ok "" :else " off")
+                     (fn [i s] (let [c (highlight-class (applies? (:cmd s) tk) (= i hi))
                                      x (.toFixed (* (js/Math.cos (* (:angle s) RAD)) 96) 1) y (* (js/Math.sin (* (:angle s) RAD)) 96)]
                                  (str "<path class=\"w" c "\" d=\"" (wedge (:angle s)) "\"/>"
-                                      "<text class=\"" c "\" x=\"" x "\" y=\"" (.toFixed (- y 7) 1) "\">" (esc (if (:label s) ((:label s) tk) (:name s))) "</text>"
-                                      "<text class=\"sub" c "\" x=\"" x "\" y=\"" (.toFixed (+ y 9) 1) "\">" (esc ((:sub s) tk)) "</text>")))
+                                      "<text class=\"" c "\" x=\"" x "\" y=\"" (.toFixed (- y 7) 1) "\">" (esc (label (:name s) tk)) "</text>"
+                                      "<text class=\"sub" c "\" x=\"" x "\" y=\"" (.toFixed (+ y 9) 1) "\">" (esc (label (:sub s) tk)) "</text>")))
                      slices))
          "<circle class=\"hub\" r=\"" (- HUB 4) "\"/><text class=\"t\" y=\"-5\">" (esc (t/heading tk)) "</text>"
-         "<text class=\"sub\" y=\"10\">hold: " n " session" (when (not= 1 n) "s") "</text>")))
+         "<text class=\"sub\" y=\"10\">hold: " (n-sessions n) "</text>")))
 
 (defn- hit-at [dx dy leader group]
   (let [menu (get rings leader) angles (get key-angles leader)
@@ -325,17 +327,17 @@
                          "<text class=\"k" cls "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (- y 6) 1) "\">" (:key g) "</text>"
                          "<text class=\"" cls "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (+ y 10) 1) "\">" (esc (:name g)) "</text>")))
        (apply str (for [a (:actions (first (filter #(= group (:key %)) menu)))
-                        :let [ok (applies? (:cmd a) tk) cls (cond (and (= a hi) ok) " hi" ok "" :else " off")
+                        :let [cls (highlight-class (applies? (:cmd a) tk) (= a hi))
                               c (get angles (:key a)) [x y] (spot angles (:key a) 164)]]
                     (str "<path class=\"w" cls "\" d=\"" (arc (first OUTER) (second OUTER) (+ (- c (/ GAP 2)) 1) (- (+ c (/ GAP 2)) 1)) "\"/>"
                          "<text class=\"k" (if (= cls " hi") "" cls) "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (- y 14) 1) "\">" (:key a) "</text>"
                          "<text class=\"" (if (= cls " hi") "" cls) "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (+ y 2) 1) "\">" (esc (label (:name a) tk)) "</text>"
                          "<text class=\"s" (if (= cls " off") cls "") "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (+ y 16) 1) "\">" (esc (or (label (:sub a) tk) "")) "</text>")))
        "<circle class=\"hub\" r=\"" (- HUB 4) "\"/><text class=\"t\" y=\"-6\">" (esc (if tk (t/heading tk) "project")) "</text>"
-       "<text class=\"s\" y=\"10\">" (if tk (str (count (:sessions tk)) " session" (when (not= 1 (count (:sessions tk))) "s")) "no ticket") "</text>")))
+       "<text class=\"s\" y=\"10\">" (if tk (n-sessions (count (:sessions tk))) "no ticket") "</text>")))
 
 (defn- when-text [s]
-  (let [end (js/Date. (:end s)) mins (js/Math.round (/ (- end (js/Date. (or (:start s) (:end s)))) 60000))]
+  (let [end (js/Date. (:end s))]
     (str (.toLocaleDateString end js/undefined #js {:month "short" :day "numeric"}) " "
          (.toLocaleTimeString end js/undefined #js {:hour "2-digit" :minute "2-digit"}))))
 
@@ -382,9 +384,18 @@
 
 ;; Doing things
 
+(defn- list-position
+  "Where a ticket's session list opens: where the menu it was chosen from was clicked, else at
+  that menu, else at the focused ticket."
+  [from]
+  (or (when (:click-x from) [(:click-x from) (:click-y from)])
+      (when (:x from) [(- (:x from) 120) (- (:y from) 120)])
+      (when-let [c (current)] (let [r (.getBoundingClientRect c)] [(+ (.-left r) js/scrollX) (+ (.-bottom r) js/scrollY)]))
+      [(+ js/scrollX 40) (+ js/scrollY 40)]))
+
 (defn- perform!
-  "Carries out a command's effects, as data."
-  [effects tk]
+  "Carries out a command's effects, as data. from is the menu state it was chosen in."
+  [effects tk from]
   (doseq [[kind & args] effects]
     (case kind
       "open" (js/window.open (first args) "_blank" "noopener")
@@ -393,22 +404,29 @@
                   ((:record! (:ctx @env)) (keep (fn [[a v]] (when (some? v) {:e id :a a :v v}))
                                                 [["request/verb" verb] ["request/ticket" k] ["request/session" session]
                                                  ["request/at" (js/Date.now)]])))
-      "sessions" (if (or (seq (:sessions tk)) (:can-start tk))
-                   (show! {:mode "list" :key (:key tk) :click-x (or (:click-x @state) (- (:x @state) 120))
-                           :click-y (or (:click-y @state) (- (:y @state) 120))})
-                   (toast (str "No sessions on " (:key tk) " yet")))
+      "sessions" (let [[x y] (list-position from)]
+                   (show! {:mode "list" :key (:key tk) :click-x x :click-y y}))
       "describe" (with-ticket show-peek!)
       (toast (str "Unknown effect " kind)))))
 
-(defn- run! [name tk]
-  (let [effects ((:run (command name)) tk (:ctx @env))]
-    (when (seq effects) (perform! effects tk))))
+(defn- refusal
+  "Why a command can't run for a ticket, or nil when it can."
+  [cmd tk]
+  (when-not (applies? cmd tk)
+    (str cmd " doesn't apply " (if tk (str "to " (:key tk)) "without a ticket"))))
 
-(defn- choose! [item]
-  (let [tk (ticket (:key @state))]
-    (if-not (applies? (:cmd item) tk)
-      (toast (str (label (:name item) tk) " doesn't apply " (if tk (str "to " (:key tk)) "without a ticket")))
-      (do (idle!) (run! (:cmd item) tk)))))
+(defn- run!
+  "Runs a command for a ticket, or says why it can't. Closes the menus first."
+  [cmd tk]
+  (if-let [why (refusal cmd tk)]
+    (toast why)
+    (let [from @state
+          effects (do (idle!) ((:run (command cmd)) tk (:ctx @env)))]
+      (when (seq effects) (perform! effects tk from)))))
+
+(defn- choose! [item] (run! (:cmd item) (ticket (:key @state))))
+
+(defn- focused-ticket [] (some-> (current) key-of ticket))
 
 (defn- calm? [] (.-matches (js/matchMedia "(prefers-reduced-motion: reduce)")))
 (def RING-DELAY-MS 400)
@@ -505,7 +523,7 @@
 
 (defn- hold-for-sessions! [k]
   (swap! env assoc :hold (js/setTimeout (fn [] (swap! env assoc :hold nil :list-armed false)
-                                           (perform! [["sessions"]] (ticket k)))
+                                           (run! "agent-list-sessions" (ticket k)))
                                          HOLD-MS)))
 
 (defn- on-pointerdown [e]
@@ -585,8 +603,8 @@
             action (first (filter #(= (.-key e) (:key %)) (:actions g)))
             next (first (filter #(= (.-key e) (:key %)) menu))
             cmd (or action (when (:cmd next) next))]
-        (cond top (do (js/clearTimeout (:ring-timer @env)) (idle!) (echo (.split (first top) " ") (second top) "done") (run! (second top) nil))
-              (and cmd (not (applies? (:cmd cmd) tk))) (refuse! ui typed k (str (:cmd cmd) " doesn't apply " (if tk (str "to " (:key tk)) "without a ticket")))
+        (cond top (do (js/clearTimeout (:ring-timer @env)) (echo (.split (first top) " ") (second top) "done") (run! (second top) (focused-ticket)))
+              (and cmd (refusal (:cmd cmd) tk)) (refuse! ui typed k (refusal (:cmd cmd) tk))
               cmd (do (js/clearTimeout (:ring-timer @env)) (echo (conj typed k) (:cmd cmd) "done") (choose! cmd))
               next (do (show! (assoc ui :group (:key next) :hi nil :typed [(:leader ui) (:key next)])) (echo [(:leader ui) (:key next)]))
               (not= "Shift" (.-key e)) (refuse! ui typed k "not in this menu"))))))
@@ -629,8 +647,8 @@
           (when-let [[k c] (first (filter #(= (first %) (token e)) bindings))]
             (.preventDefault e)
             ;; A binding that opens a ring echoes its own keys, replacing this.
-            (echo [k] c "done")
-            (run! c nil))))))
+            (echo [k] c (if (refusal c (focused-ticket)) "bad" "done"))
+            (run! c (focused-ticket)))))))
 
 (def overlay
   (str "<input id=\"find\" placeholder=\"Search… ( / )\" aria-label=\"Search tickets by key or title\" autocomplete=\"off\">"
@@ -671,8 +689,8 @@
                                    (let [tk (ticket (:key @state))]
                                      (idle!)
                                      (if (.hasAttribute b "data-new")
-                                       (perform! [["request" "start" (:key tk)]] tk)
-                                       (perform! [["request" "resume" (:key tk) (:id (nth (:sessions tk) (js/parseInt (.-i (.-dataset b)))))]] tk)))))))))
+                                       (perform! [["request" "start" (:key tk)]] tk nil)
+                                       (perform! [["request" "resume" (:key tk) (:id (nth (:sessions tk) (js/parseInt (.-i (.-dataset b)))))]] tk nil)))))))))
 
 (def component
   {:name "menus"

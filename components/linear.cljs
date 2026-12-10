@@ -1,6 +1,7 @@
 ;; Linear, as a source of tickets: your projects, and the issues, milestones and blockers of the
 ;; projects being viewed, written in the shape tickets.cljs describes.
-(ns linear)
+(ns linear
+  (:require ["../platform/system.mjs" :refer [facts]]))
 
 (def ^:private projects-query
   "query { viewer { assignedIssues(first: 100, filter: { project: { null: false },
@@ -31,9 +32,6 @@
     (when (or (not (.-ok res)) (:errors body))
       (throw (js/Error. (str "Linear: " (or (:message (first (:errors body))) (.-status res))))))
     (:data body)))
-
-(defn- facts [e attrs]
-  (keep (fn [[a v]] (when (some? v) {:e e :a a :v v})) attrs))
 
 (defn- status
   "Linear's state, as the board's status."
@@ -121,5 +119,6 @@
       :poll ^:async (fn [ctx]
               (let [ids (map first ((:q ctx) ["?p"] '[(viewed-project ?p) [?p :project/source "linear"]]))
                     results (js-await (js/Promise.all (map #(project! ctx %) ids)))]
-                {:scope (str "issues:" (.join (vec (sort ids)) ","))
+                ;; One scope for every viewed project, so a project no longer viewed is cleared away.
+                {:scope "issues"
                  :facts (mapcat project-facts results)}))}]}})

@@ -43,7 +43,7 @@
         [[:path {:class cls :data-from from :data-to to :d (layout/curve line)}]
          [:path {:class (str "head" (when open? " open")) :data-from from :data-to to
                  :d (str "M" (- x 4.5) " " (- y 9) " L" (+ x 4.5) " " (- y 9) " L" x " " y " Z")}]])]
-     (for [k keys :let [{:keys [x y]} (get placed k) n (get nodes k)] :when n]
+     (for [k keys :let [{:keys [x y]} (get placed k) n (get nodes k)]]
        [:div {:style (str "position:absolute;left:" x "px;top:" y "px")}
         (card m n {:stub? (not (contains? inside k))})])]))
 
@@ -82,6 +82,7 @@
                     [:section {:class "ms" :id (str "ms-" (:id c))}
                      [:h2 (section-label c ts)]
                      (tickets-html m ts)])))}]}
-   :css ".graph .head{fill:var(--line);stroke:none}.graph .head.open{fill:var(--hot)}
+   :css (str ".graph .card{position:absolute;width:" card-w "px;height:" card-h "px;transform:translate(-50%,-50%)}
+.graph .head{fill:var(--line);stroke:none}.graph .head.open{fill:var(--hot)}
 .graph .card small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.view-title{order:-1;flex:1 1 16em}"})
+.view-title{order:-1;flex:1 1 16em}")})

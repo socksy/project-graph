@@ -25,12 +25,12 @@
           (recur (into (vec (rest todo)) freed) waiting layer))))))
 
 (defn- with-placeholders
-  "Edges split into one-layer steps, through placeholder nodes [:via a b layer]."
+  "Edges split into one-layer steps, through a placeholder node per layer crossed, named
+  via:from>to:layer. Each edge lists its placeholders with their layers."
   [layer edges]
   (mapv (fn [[a b]]
-          (let [la (get layer a) lb (get layer b)
-                vias (for [l (range (inc la) lb)] (str "via:" a ">" b ":" l))]
-            {:from a :to b :path (vec (concat [a] vias [b]))}))
+          (let [vias (for [l (range (inc (get layer a)) (get layer b))] [(str "via:" a ">" b ":" l) l])]
+            {:from a :to b :vias vias :path (vec (concat [a] (map first vias) [b]))}))
         edges))
 
 (defn- crossings [order-a order-b steps]
@@ -90,12 +90,13 @@
   from the bottom of its source to the top of its target, and the size of the whole."
   [nodes edges {:keys [gap rank-gap via-width] :or {gap 24 rank-gap 44 via-width 12}}]
   (let [ids (vec (keys nodes))
-        edges (vec (filter (fn [[a b]] (and (contains? nodes a) (contains? nodes b) (not= a b))) edges))
+        ;; Each edge once, keyed by its ends: distinct compares arrays by identity.
+        edges (vec (vals (into {} (keep (fn [[a b]] (when (and (contains? nodes a) (contains? nodes b) (not= a b))
+                                                      [(str a "\u0000" b) [a b]]))
+                                        edges))))
         layer (layers ids edges)
         routed (with-placeholders layer edges)
-        vias (into {} (for [{:keys [from path]} routed
-                            [i id] (map-indexed vector (butlast (rest path)))]
-                        [id (+ (get layer from) i 1)]))
+        vias (into {} (mapcat :vias routed))
         all-layer (merge layer vias)
         size (fn [id] (get nodes id {:w via-width :h 0}))
         depth (inc (apply max 0 (vals all-layer)))
@@ -117,7 +118,7 @@
                             (merge x-of (zipmap r (spread wants (mapv #(:w (size %)) r) gap)))))
                         x-of rows))
         start (into {} (mapcat (fn [r] (map vector r (spread (vec (repeat (count r) 0)) (mapv #(:w (size %)) r) gap))) rows))
-        settled (nth (iterate #(place %) start) 4)
+        settled (nth (iterate place start) 4)
         ;; Long edges run straight: each placeholder aims for the line between its edge's ends,
         ;; then each row is spread again so nothing overlaps.
         straight (into {} (for [{:keys [from to path]} routed

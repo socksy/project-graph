@@ -13,7 +13,7 @@
    :schema {"todoist/linear-id" {:audience :user}
             "todoist/inbox" {:audience :user}}
    :rules '[[(ticket-task ?k ?task) [?k :ticket/source-id ?lid] [?task :todoist/linear-id ?lid]]
-            [(todoist-inbox ?url) [todoist :todoist/inbox ?url]]]
+]
    :server
    {:sources
     [{:name "todoist" :every 120
@@ -28,7 +28,7 @@
                     inbox (:id (first (filter #(= (:name %) (get-in ctx [:config :inbox-name])) projects)))]
                 {:scope "todoist"
                  :facts (concat (keep (fn [t] (when-let [lid (linear-id (:description t))]
-                                                {:e (str "task:" (:id t)) :a "todoist/linear-id" :v lid}))
+                                                {:e (str "https://app.todoist.com/app/task/" (:id t)) :a "todoist/linear-id" :v lid}))
                                       items)
                                 (when inbox [{:e "todoist" :a "todoist/inbox"
                                               :v (str "https://app.todoist.com/app/project/" inbox)}]))}))}]}})

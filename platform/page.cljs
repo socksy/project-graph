@@ -39,10 +39,7 @@
                   (let [facts (vec facts)]
                     (d/transact! db facts)
                     (share! token (filter #(system/shared? sys (:a %)) facts))))
-        ctx {:db db :record! record! :q (fn [find clauses] (d/q db find clauses))
-             :current (fn [e a] (d/current db e a))
-             :components (:components sys)
-             :relation (fn [n] (when (d/defined? db n) (:tuples (d/relation db n))))}
+        ctx (system/context sys record! {})
         started (atom false)
         stream (js/EventSource. "/facts")]
     ;; Views and observers start once the server's facts are in, so the page opens complete.
@@ -51,8 +48,7 @@
             (d/transact! db (js/JSON.parse (.-data e)))
             (when-not @started
               (reset! started true)
-              (doseq [c (:components sys)]
-                (doseq [v (get-in c [:page :views])] (mount! db ctx v))
-                (doseq [{:keys [watch added]} (get-in c [:page :observers])]
-                  (system/watch! db watch #(added % ctx)))
-                (doseq [{:keys [start]} (get-in c [:page :sources])] (start ctx))))))))
+              ;; Observers before sources, so they see what the sources first record.
+              (doseq [c (:components sys) v (get-in c [:page :views])] (mount! db ctx v))
+              (system/start-observers! sys :page ctx)
+              (doseq [c (:components sys) {:keys [start]} (get-in c [:page :sources])] (start ctx)))))))

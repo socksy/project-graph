@@ -59,7 +59,7 @@
 ;; Clauses
 
 (defn- clause-kind [c]
-  (cond (list? c) (case (first c) "not" :not "absent" :absent "__delta__" :delta :call)
+  (cond (list? c) (case (first c) "not" :not "__absent__" :absent "__delta__" :delta :call)
         (list? (first c)) (if (= 2 (count c)) :bind :pred)
         :else :pattern))
 
@@ -69,7 +69,7 @@
 ;; Compiling rules
 
 (defn- without-nots
-  "Rules with every (not ...) replaced by (absent aux ?shared ...), where aux is a new rule whose
+  "Rules with every (not ...) replaced by (__absent__ aux ?shared ...), where aux is a new rule whose
   body is the not's. Nested nots are unfolded by working through a queue of rules."
   [rules]
   (loop [todo (vec rules) done [] n 0]
@@ -89,7 +89,7 @@
                 body* (vec body)]
             (when late
               (throw (js/Error. (str "In " (first head) ", bind " late " before the not that uses it"))))
-            (aset body* i (apply list "absent" aux shared))
+            (aset body* i (apply list "__absent__" aux shared))
             (recur (into (subvec todo 1) [(into [head] body*) (into [(apply list aux shared)] inner)])
                    done (inc n))))))))
 
@@ -313,8 +313,16 @@
    :program (compile-rules (or rules []))
    :cache (js/Map.)
    :delta (js/Map.)
-   :observers #js []
-   :log #js []})
+   :observers #js []})
+
+(defn all-facts
+  "Every current value, as facts."
+  [db]
+  (let [out #js []]
+    (doseq [[e attrs] (:eav db)
+            [a v] attrs]
+      (.push out {:e e :a a :v v}))
+    out))
 
 (defn- observed-key [db {:keys [rule first-arg]}]
   (let [{:keys [tuples by-first]} (relation db rule)
@@ -332,15 +340,15 @@
      (f ts))))
 
 (defn transact!
-  "Records the facts {:e :a :v} that change a current value, in the log and the indexes, and calls
-  the observers of rules that read a changed attribute and whose tuples changed. Returns the
-  changed attributes."
+  "Records the facts {:e :a :v} that change a current value, and calls the observers of rules that
+  read a changed attribute and whose tuples changed. Returns the facts that changed something."
   [db facts]
-  (let [changed (js/Set.)]
+  (let [changed (js/Set.)
+        fresh #js []]
     (doseq [{:keys [e a v] :as fact} facts]
       (let [old (current db e a)]
         (when (not= (vkey old) (vkey v))
-          (.push (:log db) fact)
+          (.push fresh fact)
           (unindex! db e a old)
           (index! db e a v)
           (.add changed a))))
@@ -357,4 +365,4 @@
                   (when (not= k (:last o))
                     (aset observers i (assoc o :last k))
                     ((:f o) ts)))))))))
-    changed))
+    fresh))

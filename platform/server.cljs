@@ -34,10 +34,10 @@
   (path/join (or (.-XDG_STATE_HOME js/process.env) (path/join (os/homedir) ".local" "state"))
              "project-graph" "facts.jsonl"))
 
-(defn- replay! [db]
-  (when (fs/existsSync log-file)
-    (d/transact! db (keep #(when (seq %) (js/JSON.parse %))
-                          (.split (fs/readFileSync log-file "utf8") "\n")))))
+(defn- read-log []
+  (if (fs/existsSync log-file)
+    (vec (keep #(when (seq %) (js/JSON.parse %)) (.split (fs/readFileSync log-file "utf8") "\n")))
+    []))
 
 ;; The running system
 
@@ -47,35 +47,34 @@
   (.write res (str "data: " (js/JSON.stringify (vec facts)) "\n\n")))
 
 (defn- recorder
-  "A function that records facts: changes go to the log file and to every page."
+  "A function that records facts: the shared ones that change something go to the log file and to
+  every page."
   [sys]
-  (let [db (:db sys)
-        written (atom (.-length (:log db)))]
-    (fs/mkdirSync (path/dirname log-file) #js {:recursive true})
-    (fn [facts from]
-      (let [at (js/Date.now)]
-        (d/transact! db (map #(assoc % :at at :from from) facts))
-        (let [log (:log db)
-              fresh (.slice log @written)]
-          (reset! written (.-length log))
-          (when (seq fresh)
-            (fs/appendFileSync log-file (str (.join (.map fresh #(js/JSON.stringify %)) "\n") "\n"))
-            (doseq [res pages] (send! res fresh))))))))
+  (fs/mkdirSync (path/dirname log-file) #js {:recursive true})
+  (fn [facts from]
+    (let [at (js/Date.now)
+          fresh (vec (filter #(system/shared? sys (:a %))
+                             (d/transact! (:db sys) (map #(assoc % :at at :from from) facts))))]
+      (when (seq fresh)
+        (fs/appendFileSync log-file (str (.join (.map fresh #(js/JSON.stringify %)) "\n") "\n"))
+        (doseq [res pages] (send! res fresh))))))
 
-(defn- run-source! [ctx {:keys [name every poll watch]}]
-  (let [seen (atom nil)
+(defn- run-source!
+  "Polls a source now, every so often, and whenever the rule it watches changes. Each fact is
+  stamped with its scope, so what the scope last held can be read back from the log."
+  [ctx {:keys [name every poll watch]} seen-before]
+  (let [seen (atom seen-before)
         record! (:record! ctx)
         tick ^:async (fn []
                (try
                  (let [{:keys [scope facts]} (js-await (poll ctx))
                        {facts* :facts now :seen} (system/diff-scope (get @seen scope) facts)]
                    (swap! seen assoc scope now)
-                   (record! (conj (vec facts*) {:e name :a "source/error" :v nil}) name))
+                   (record! (conj (mapv #(assoc % :scope scope) facts*) {:e name :a "source/error" :v nil}) name))
                  (catch :default e
                    (record! [{:e name :a "source/error" :v (.-message e)}] name))))]
-    (tick)
     (js/setInterval tick (* 1000 (or every 60)))
-    (when watch (system/watch! (:db ctx) watch (fn [_] (tick))))))
+    (if watch (d/observe! (:db ctx) watch (fn [_] (tick))) (tick))))
 
 ;; HTTP
 
@@ -126,7 +125,7 @@
                                                               (subs pathname 7)))
         (and (= pathname "/facts") (= method "GET"))
         (do (.writeHead res 200 #js {"Content-Type" "text/event-stream" "Cache-Control" "no-cache"})
-            (send! res (filter #(system/shared? sys (:a %)) (system/all-facts (:db sys))))
+            (send! res (filter #(system/shared? sys (:a %)) (d/all-facts (:db sys))))
             (.add pages res)
             (.on req "close" #(.delete pages res)))
 
@@ -143,17 +142,14 @@
   (let [cfg (js-await (load-config))
         components (js-await (js/Promise.all (map #(js/import (path/join build (str % ".mjs"))) (:components cfg))))
         sys (system/combine (map :component components))
-        db (:db sys)
-        _ (replay! db)
+        log (read-log)
+        _ (d/transact! (:db sys) log)
         record! (recorder sys)
         token (str (js/crypto.randomUUID))
-        ctx {:db db :record! record! :config cfg :secrets (secrets)
-             :q (fn [find clauses] (d/q db find clauses))
-             :current (fn [e a] (d/current db e a))}]
-    (doseq [c (:components sys)]
-      (doseq [s (get-in c [:server :sources])] (run-source! ctx s))
-      (doseq [{:keys [watch added]} (get-in c [:server :observers])]
-        (system/watch! db watch #(added % ctx))))
+        ctx (system/context sys record! {:config cfg :secrets (secrets)})
+        seen (system/seen-by-scope log)]
+    (doseq [c (:components sys) s (get-in c [:server :sources])] (run-source! ctx s seen))
+    (system/start-observers! sys :server ctx)
     (.listen (http/createServer (handler cfg sys token record!)) (:port cfg) "127.0.0.1"
              #(println (str "Project graph at http://127.0.0.1:" (:port cfg) "/")))))
 

@@ -28,10 +28,9 @@
 
 (check "a newer fact replaces the current value"
   #(let [x (db)]
-     (d/transact! x (facts ["T1" "ticket/state" "todo"] ["T1" "ticket/state" "done"]))
+     (assert/equal (count (d/transact! x (facts ["T1" "ticket/state" "todo"] ["T1" "ticket/state" "done"]))) 2)
      (assert/equal (d/current x "T1" "ticket/state") "done")
-     (same (d/q x '[?t] '[[?t :ticket/state :todo]]) [])
-     (assert/equal (.-length (:log x)) 2)))
+     (same (d/q x '[?t] '[[?t :ticket/state :todo]]) [])))
 
 (check "alternatives: done in Linear, or its PR merged"
   #(let [x (db)]
@@ -108,7 +107,7 @@
   #(let [x (db) calls (atom 0)]
      (d/transact! x (facts ["T1" "ticket/state" "todo"]))
      (d/observe! x "card" (fn [_] (swap! calls inc)))
-     (assert/equal (.-size (d/transact! x (facts ["T1" "ticket/state" "todo"]))) 0)
+     (assert/equal (count (d/transact! x (facts ["T1" "ticket/state" "todo"]))) 0)
      (assert/equal @calls 1)))
 
 (check "an observer of one ticket ignores changes to others"

@@ -10,10 +10,11 @@
 ;;   :fns      functions the rules call by name
 ;;   :server   {:sources [...] :observers [...]}, run by the server
 ;;   :page     {:sources [...] :observers [...] :views [...]}, run in the page
+;;   :commands {"name" {:when (fn [t ctx]) :run (fn [t ctx] effects)}}, run from the menus
 ;;   :css      a string of CSS for the page
 ;;
 ;; A source is {:name, :every seconds, :watch "rule", :poll (fn [ctx] promise-of {:scope s :facts [...]})}
-;; (polled every so often, and at once when the watched rule gains a tuple) or, in
+;; (polled every so often, and at once when the watched rule's tuples change) or, in
 ;; the page, {:name, :start (fn [ctx])}. A poll returns everything it currently sees for its scope:
 ;; the system records only what changed, and that what it saw before in that scope and no longer
 ;; sees has gone.
@@ -37,14 +38,29 @@
   [system a]
   (= "user" (get-in system [:schema a :audience])))
 
-(defn all-facts
-  "Every current value, as facts."
-  [db]
-  (let [out #js []]
-    (doseq [[e attrs] (:eav db)
-            [a v] attrs]
-      (.push out {:e e :a a :v v}))
-    out))
+(defn facts
+  "Facts saying an entity's attributes; a nil value says the attribute is absent, so it is left out."
+  [e attrs]
+  (keep (fn [[a v]] (when (some? v) {:e e :a a :v v})) attrs))
+
+(defn context
+  "What sources, observers, views and commands are given, on either side."
+  [sys record! more]
+  (let [db (:db sys)]
+    (merge {:db db
+            :record! record!
+            :components (:components sys)
+            :q (fn [find clauses] (d/q db find clauses))
+            :current (fn [e a] (d/current db e a))
+            :relation (fn [n] (when (d/defined? db n) (:tuples (d/relation db n))))}
+           more)))
+
+(defn start-observers!
+  "Runs each component's observers on one side, :server or :page."
+  [sys side ctx]
+  (doseq [c (:components sys)
+          {:keys [watch added]} (get-in c [side :observers])]
+    (watch! (:db sys) watch #(added % ctx))))
 
 (defn watch!
   "Calls added with each tuple of a rule that was not there before, from now on."
@@ -58,6 +74,16 @@
                     (when before
                       (doseq [t tuples]
                         (when-not (contains? before (js/JSON.stringify t)) (added t)))))))))
+
+(defn seen-by-scope
+  "What each source's scope held at the end of the log: per scope, the entity and attribute pairs
+  whose latest fact there has a value. A restarted source picks up where it left off."
+  [facts]
+  (reduce (fn [m {:keys [e a v scope]}]
+            (if-not scope m
+                    (let [k (js/JSON.stringify [e a])]
+                      (update m scope (fn [seen] (if (some? v) (conj (or seen #{}) k) (disj (or seen #{}) k)))))))
+          {} facts))
 
 (defn diff-scope
   "Facts that record a source's new view of its scope: what changed, plus nil for every entity

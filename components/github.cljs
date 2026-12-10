@@ -1,5 +1,6 @@
 ;; GitHub, through the gh CLI: the state of PRs linked from tickets, and PRs waiting on your review.
-(ns github)
+(ns github
+  (:require ["../platform/system.mjs" :refer [facts]]))
 
 (defn pr-url? [u] (boolean (and (string? u) (re-matches #"https://github\.com/[^/]+/[^/]+/pull/\d+" u))))
 
@@ -23,9 +24,8 @@
               "\n")
        " }"))
 
-(defn- pr-facts [pr review?]
-  (let [u (:url pr)]
-    (keep (fn [[a v]] (when (some? v) {:e u :a a :v v}))
+(defn- pr-facts [pr]
+  (facts (:url pr)
           {"pr/number" (:number pr)
            "pr/title" (:title pr)
            "pr/state" (cond (:isDraft pr) "draft" (= "OPEN" (:state pr)) "open" (= "MERGED" (:state pr)) "merged" :else "closed")
@@ -36,8 +36,7 @@
            "pr/closed" (:closedAt pr)
            "pr/head" (:headRefName pr)
            "pr/author" (get-in pr [:author :login])
-           "pr/repo" (get-in pr [:repository :nameWithOwner])
-           "pr/review-requested" review?})))
+           "pr/repo" (get-in pr [:repository :nameWithOwner])}))
 
 (defn- ^:async gh [q]
   (let [{:keys [execFile]} (js-await (js/import "node:child_process"))]
@@ -55,12 +54,17 @@
    :commands {"open-in-github" {:when (fn [t] (:pr t)) :run (fn [t] [[:open (get-in t [:pr :url])]])}}
    :schema (merge (into {} (map (fn [a] [a {:audience :user}])
                                 ["pr/number" "pr/title" "pr/state" "pr/checks" "pr/created" "pr/merged" "pr/closed"
-                                 "pr/head" "pr/author" "pr/repo" "pr/review-requested"]))
+                                 "pr/head" "pr/author" "pr/repo"]))
                   {"github/review-requests" {:audience :user :many true}})
    :fns {"pr-url?" pr-url?}
    :rules '[[(linked-pr ?k ?u) [?k :ticket/links ?u] [(pr-url? ?u)]]
             [(ticket-pr ?k ?u ?number ?state) (linked-pr ?k ?u) [?u :pr/number ?number] [?u :pr/state ?state]]
-            [(review-request ?u) [github :github/review-requests ?u]]]
+            [(review-request ?u) [github :github/review-requests ?u]]
+            [(pr-row ?u ?number ?title ?state ?checks ?created ?merged ?closed ?head ?author ?repo)
+             [?u :pr/number ?number] [?u :pr/state ?state] [(get-else ?u :pr/title "") ?title]
+             [(get-else ?u :pr/checks nil) ?checks] [(get-else ?u :pr/created nil) ?created]
+             [(get-else ?u :pr/merged nil) ?merged] [(get-else ?u :pr/closed nil) ?closed]
+             [(get-else ?u :pr/head nil) ?head] [(get-else ?u :pr/author nil) ?author] [(get-else ?u :pr/repo nil) ?repo]]]
    :server
    {:sources
     [{:name "github" :every 60 :watch "linked-pr"
@@ -70,6 +74,5 @@
                     requested (keep #(when (:url %) %) (get-in data [:rr :nodes]))
                     linked (for [[k repo] data :when (not= k "rr") [_ pr] repo :when pr] pr)]
                 {:scope "github"
-                 :facts (concat (mapcat #(pr-facts % true) requested)
-                                (mapcat #(pr-facts % false) (remove (set (map :url requested)) linked))
+                 :facts (concat (mapcat pr-facts (vals (into {} (map (juxt :url identity) (concat requested linked)))))
                                 [{:e "github" :a "github/review-requests" :v (vec (map :url requested))}])}))}]}})

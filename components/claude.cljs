@@ -1,6 +1,8 @@
 ;; Claude Code: its sessions, read from the transcripts in ~/.claude/projects, which tickets each
 ;; one is about, and starting new ones in Ghostty when a page asks.
-(ns claude)
+(ns claude
+  (:require ["../platform/system.mjs" :refer [facts]]
+            ["./tickets.mjs" :as t]))
 
 (defn- grab [re line] (second (re-find re line)))
 
@@ -26,7 +28,7 @@
                     (.split text "\n"))
         branch (some->> (:branches acc) seq (apply max-key second) first)]
     (when (:cwd acc)
-      (keep (fn [[a v]] (when (some? v) {:e id :a a :v v}))
+      (facts id
             {"session/branch" branch
              "session/branch-keys" (ticket-keys #"(?:^|[/_-])([A-Za-z][A-Za-z0-9]+-\d+)(?=[/_-]|$)" branch)
              "session/mentions" (ticket-keys #"\b([A-Z][A-Z0-9]+-\d+)\b" (str (:title acc) " " (:name acc)))
@@ -91,7 +93,7 @@
       (into ["ghostty" (str "--working-directory=" dir) "-e"] inner))))
 
 (defn- start-prompt [{:keys [key title url description branch]} philosophy-file]
-  (str "Work on Linear issue " key ": " title "\n" url "\n\n"
+  (str "Work on " key ": " title "\n" url "\n\n"
        (when (seq description) (str description "\n\n"))
        (when philosophy-file (str "Before starting, read " philosophy-file " and follow its design principles.\n"))
        "Use the git branch `" branch "`: switch to it if it exists, otherwise create it from the up-to-date default branch. "
@@ -122,9 +124,9 @@
   (let [{:keys [current q config]} ctx
         verb (current r "request/verb")
         k (current r "request/ticket")
-        [pr-url _ pr-repo] (first (sort-by second (q ["?u" "?rank" "?repo"]
-                                                    [[k "ticket/links" "?u"] ["?u" "pr/state" "?state"]
-                                                     [(list 'pr-rank "?state") "?rank"] ["?u" "pr/repo" "?repo"]])))
+        {pr-url :url pr-repo :repo} (t/pick-pr (map (fn [[u n s r]] {:url u :number n :state s :repo r})
+                                                     (q ["?u" "?n" "?s" "?r"] [[k "ticket/links" "?u"] ["?u" "pr/number" "?n"]
+                                                                               ["?u" "pr/state" "?s"] ["?u" "pr/repo" "?r"]])))
         fresh (fn [dir label argv]
                 (let [id (str (js/crypto.randomUUID))]
                   {:dir dir :session id :argv (into ["claude" "--session-id" id "--name" (str k " " label)] argv)}))]
@@ -140,7 +142,7 @@
                              (fresh dir "work" [(start-prompt {:key k :title (current k "ticket/title") :url (current k "ticket/url")
                                                                :description (current k "ticket/description") :branch branch}
                                                               (:philosophy-file config))])
-                             {:error "Only Linear issues can be started"})
+                             {:error "Only tickets with a branch can be started"})
           (get pr-commands verb) (if pr-url
                                    (fresh dir verb [(str (get pr-commands verb) " " pr-url)])
                                    {:error (str "No PR to " verb)})
@@ -170,7 +172,6 @@
                                  "request/verb" "request/ticket" "request/session" "request/outcome" "request/at"]))
                   {"session/branch-keys" {:audience :user :many true}
                    "session/mentions" {:audience :user :many true}})
-   :fns {"pr-rank" (fn [state] (get {"open" 0 "draft" 0 "merged" 1} state 2))}
    :rules '[;; A session is about a ticket when it was started for it, or ran mostly on its branch or
             ;; its PR's, or a branch naming it, unless its title names other tickets and not this one.
             [(ticket-session ?k ?s) [?r :request/ticket ?k] [?r :request/session ?s] [?s :session/end _]]

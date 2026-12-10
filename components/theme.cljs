@@ -2,33 +2,27 @@
 ;; and a switch between light and dark that starts from the system's setting.
 (ns theme)
 
-(defn- set-theme! [theme]
+(defn- apply-theme! [theme]
   (set! (.. js/document -documentElement -dataset -theme) theme)
   (try (.setItem js/localStorage "graph-theme" theme) (catch :default _ nil)))
 
-(defn- current-theme []
+(defn- saved-theme []
   (or (try (.getItem js/localStorage "graph-theme") (catch :default _ nil))
       (if (.-matches (js/matchMedia "(prefers-color-scheme: dark)")) "dark" "light")))
 
-(defn toggle! []
-  (let [next (if (= "dark" (current-theme)) "light" "dark")]
-    (set-theme! next)
-    ((:record! @ctx-ref) [{:e "theme" :a "theme/name" :v next}])))
-
-(def ctx-ref (atom nil))
+(defn- toggle! [ctx]
+  ((:record! ctx) [{:e "theme" :a "theme/name" :v (if (= "dark" ((:current ctx) "theme" "theme/name")) "light" "dark")}]))
 
 (def component
   {:name "theme"
-   :commands {"toggle-theme" {:run (fn [] (toggle!) nil)}}
+   :commands {"toggle-theme" {:run (fn [_ ctx] (toggle! ctx) nil)}}
    :rules '[[(theme ?t) [theme :theme/name ?t]]]
    :page
-   {:sources [{:name "theme" :start (fn [ctx]
-                                      (reset! ctx-ref ctx)
-                                      (set-theme! (current-theme))
-                                      ((:record! ctx) [{:e "theme" :a "theme/name" :v (current-theme)}]))}]
+   {:sources [{:name "theme" :start (fn [ctx] ((:record! ctx) [{:e "theme" :a "theme/name" :v (saved-theme)}]))}]
+    :observers [{:watch "theme" :added (fn [[t] _] (apply-theme! t))}]
     :views [{:name "theme" :slot "header" :watch "theme"
-             :render (fn [[[t]] _]
-                       [:button {:title "SPC t t" :on-click (fn [] (toggle!))} (if (= "dark" t) "Light mode" "Dark mode")])}]}
+             :render (fn [[[t]] ctx]
+                       [:button {:title "SPC t t" :on-click (fn [] (toggle! ctx))} (if (= "dark" t) "Light mode" "Dark mode")])}]}
    :css ":root{color-scheme:light dark;--canvas:light-dark(#f5eedb,#2f2f2f);--ms:light-dark(#ebe1c7,#282828);--ms-ink:light-dark(#1d2e44,#e8c96a);--node:light-dark(#fbf7ec,#3a3a3a);--ink:light-dark(#1d2e44,#f2ead6);--sub:light-dark(#6b7a8c,#a3b6bf);--line:light-dark(#cfc3a5,#4d5862);--review:light-dark(#7b97b5,#e8c96a);--hot:light-dark(#611c0e,#e8c96a);--mine:light-dark(#9e3a29,#d4694a);--mine-ink:light-dark(#7d2a1c,#f0a184);--theirs:light-dark(#7b97b5,#527886);--theirs-ink:light-dark(#3d5a7d,#a9cad6);--chart-done:light-dark(#123a69,#b4d3fa);--chart-review:light-dark(#2a62ab,#7cb0f0);--chart-draft:light-dark(#5487c9,#4f86cf);--chart-grid:light-dark(#e3d9bf,#3d3d3d);--critical:#dc3c3d;--chart-open:light-dark(#7c9fd3,#3a6496)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -38,11 +32,9 @@ header{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:12px
 h1{font:700 22px/1.1 system-ui,sans-serif;margin:0;flex:1 1 16em}
 #find.none{border-color:var(--critical)}
 #find{font:inherit;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--node);color:var(--ink);width:11em}
-.key{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--sub)}
-.key i{display:inline-block;width:12px;height:12px;border-radius:3px;border:1.5px solid var(--edge);background:var(--bg);vertical-align:-2px;margin-right:5px}.key i.unassigned{border-style:dashed}h1 a{color:inherit;text-decoration:none}h1 a:hover{text-decoration:underline}
+h1 a{color:inherit;text-decoration:none}h1 a:hover{text-decoration:underline}
 select,header button{font:inherit;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--node);color:var(--ink)}
 header button{cursor:pointer}button:focus-visible,select:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
-.age{color:var(--sub);font-size:13px}
 .warn{margin:8px max(3vw,16px);color:var(--hot)}
 #slot-main{padding:16px max(2vw,8px)}
 .ms{border-top:1px solid var(--line);padding:14px 4px 8px;margin:0 auto 8px;max-width:1400px}
@@ -51,7 +43,6 @@ header button{cursor:pointer}button:focus-visible,select:focus-visible{outline:3
 .progress-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px 32px;align-items:start}
 @media(max-width:800px){.progress-grid{grid-template-columns:minmax(0,1fr)}}
 .headline{margin:0;font-size:15px}.pace{margin:2px 0 8px;color:var(--sub);font-size:13px}
-.burnup{position:relative;height:220px}.burnup svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .burnup .tip{position:absolute;top:0;pointer-events:none;background:var(--node);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12px;line-height:1.5;white-space:nowrap;box-shadow:0 4px 14px rgb(0 0 0/.15)}
 .burnup .tip b{font-size:13px}.burnup .tip i{display:inline-block;width:12px;height:2px;vertical-align:middle;margin-right:6px}
 .table-view{margin-top:6px;font-size:13px;color:var(--sub)}.table-view summary{cursor:pointer}
@@ -62,7 +53,6 @@ header button{cursor:pointer}button:focus-visible,select:focus-visible{outline:3
 .meters .num{font-variant-numeric:tabular-nums;color:var(--sub)}
 .meter{grid-column:1/-1;display:flex;gap:2px;height:8px;border-radius:99px;background:var(--chart-open);overflow:hidden}
 .meter i{display:block;height:100%}.meter i.done{background:var(--chart-done)}.meter i.review{background:var(--chart-review)}.meter i.draft{background:var(--chart-draft)}
-.meter i[style=\"width:0%\"],.meter i[style=\"width:0.0%\"]{display:none}
 .chart-key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--sub);margin-top:4px}
 .chart-key i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:6px}
 .due{grid-column:1/-1;font-size:12px;color:var(--sub)}.due.late{color:var(--ink)}
@@ -93,7 +83,7 @@ details.lane summary{cursor:pointer}
 .card.focused{outline:3px solid var(--hot);outline-offset:2px}
 
 
-#slot-main.focus .node,#slot-main.focus .edge,#slot-main.focus .card{opacity:.2;transition:opacity .15s}#slot-main.focus .on{opacity:1}
+#slot-main.focus .edge,#slot-main.focus .card{opacity:.2;transition:opacity .15s}#slot-main.focus .on{opacity:1}
 
 #pie{position:absolute;width:290px;height:290px;margin:-145px 0 0 -145px;opacity:0;transform:scale(.75);transition:opacity .1s,transform .1s ease-in;z-index:9;overflow:visible;pointer-events:none}
 #pie.on{opacity:1;transform:none;pointer-events:auto;transition:none}
@@ -149,7 +139,4 @@ details.lane summary{cursor:pointer}
 .graph .edge{fill:none;stroke:var(--line);stroke-width:1.4}
 .graph .edge.open{stroke:var(--hot);stroke-width:2}
 .graph .edge.outside{stroke-dasharray:5 4}
-.graph .card{position:absolute;width:230px;height:80px;transform:translate(-50%,-50%)}
-.graph .card.stub{opacity:.85;border-style:dashed;background:var(--canvas)}
-#slot-header{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:12px max(3vw,12px);border-bottom:1px solid var(--line)}
-#slot-main{padding:16px max(2vw,8px)}"})
+.graph .card.stub{opacity:.85;border-style:dashed;background:var(--canvas)}"})
