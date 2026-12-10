@@ -210,6 +210,34 @@
            :warnings (vec (keep :warning [@gh @todo]))
            :loaded-at (System/currentTimeMillis))))
 
+;; Commands in Lisp
+
+(defn- squint-js
+  "Compiles Squint, Clojure syntax for JavaScript, into an ES module. The page maps its runtime import."
+  [source]
+  (let [compiler (str "file://" (System/getenv "SQUINT_DIR") "/index.js")
+        script (str "import {compileString} from " (json/generate-string compiler) ";"
+                    "let s = ''; for await (const c of process.stdin) s += c;"
+                    "process.stdout.write(compileString(s, {}));")
+        {:keys [exit out err]} (p/shell {:in source :out :string :err :string :continue true}
+                                        "node" "--input-type=module" "-e" script)]
+    ;; Only the error line: the rest is node's stack trace through the compiler
+    (when-not (zero? exit) (throw (ex-info (or (re-find #"(?m)^\w*Error: .*" err) (str/trim err)) {})))
+    out))
+
+;; Compiling starts node, so each version of a file is compiled once.
+(def ^:private compile-squint (memoize squint-js))
+
+(defn- user-commands
+  "commands.cljs in the working directory, which adds to the built-in commands or replaces them by name."
+  []
+  (if (fs/exists? "commands.cljs")
+    (attempt "commands.cljs" #(compile-squint (slurp "commands.cljs")) "export const commands = {};")
+    {:value "export const commands = {};"}))
+
+(defn- js-response [body]
+  {:status 200 :headers {"Content-Type" "text/javascript; charset=utf-8"} :body body})
+
 ;; Page
 
 (def ^:private dot-bin
@@ -374,7 +402,9 @@
       (if-not project-id
         (error-page "No Linear projects with issues assigned to you.")
         {:status 200 :headers {"Content-Type" "text/html; charset=utf-8"}
-         :body (page (model! secrets cfg project-id (query-param query-string "refresh")) projects token)}))
+         :body (let [m (model! secrets cfg project-id (query-param query-string "refresh"))
+                     broken (:warning (user-commands))]
+                 (page (cond-> m broken (update :warnings conj broken)) projects token))}))
     (catch Exception e
       (error-page (ex-message e)))))
 
@@ -430,6 +460,9 @@
                          (case [request-method uri]
                            [:get "/"] (serve-page secrets cfg token req)
                            [:post "/act"] (act cfg token req)
+                           [:get "/commands.js"] (js-response (compile-squint (slurp (io/resource "commands.cljs"))))
+                           [:get "/my-commands.js"] (js-response (:value (user-commands)))
+                           [:get "/squint/core.js"] (js-response (slurp (str (System/getenv "SQUINT_DIR") "/src/squint/core.js")))
                            {:status 404 :body "Not found"}))
                        {:ip "127.0.0.1" :port (:port cfg)})
     (let [url (str "http://127.0.0.1:" (:port cfg) "/")]

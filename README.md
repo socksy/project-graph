@@ -32,3 +32,20 @@ nix run . -- --open
 ## Keys
 
 Click a ticket for the pie menu, or select it with `hjkl` and press `SPC` for the keyboard ring. `SPC SPC` or `:` lists every command by name, and `?` shows all the shortcuts.
+
+## Your own commands
+
+Commands that act on a ticket are written in [Squint](https://github.com/squint-cljs/squint), Clojure syntax compiled to JavaScript. The built-in ones are in [`resources/commands.cljs`](resources/commands.cljs). A `commands.cljs` in the directory the server runs from adds to them, or replaces them by name:
+
+```clojure
+(def commands
+  {;; GitHub opens on the PR's changed files
+   "open-in-github" {:when (fn [t] (:pr t))
+                     :run (fn [t] [[:open (str (get-in t [:pr :url]) "/files")]])}
+   ;; A new command, found under SPC SPC or :
+   "search-linear-for-title" {:when some?
+                              :run (fn [t] [[:open (str "https://linear.app/search?q=" (js/encodeURIComponent (:title t)))]])}})
+```
+
+`:when` says whether a command applies to the ticket, and `:run` returns effects as data, such as `[:open url]` or `[:act "review" key]`, which the page carries out. The full list is at the top of `resources/commands.cljs`. A mistake in the file shows as a warning on the page instead of breaking it.
+

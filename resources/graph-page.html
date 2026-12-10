@@ -145,7 +145,11 @@ details.lane summary{cursor:pointer}
 <svg id="pie" viewBox="-145 -145 290 290" aria-hidden="true"><defs><filter id="pie-shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000" flood-opacity=".25"/></filter></defs><g id="pie-body" filter="url(#pie-shadow)"></g></svg>
 <div id="keys" aria-live="polite" hidden></div><aside id="peek" hidden></aside><div id="list" hidden></div><div id="palette" hidden><input id="palette-input" placeholder="Run a command…" aria-label="Command" autocomplete="off"><div id="palette-list"></div></div><div id="whichkey" hidden></div><div id="toast" role="status"></div>
 <script id="data" type="application/json">%%DATA%%</script>
-<script>{
+<script type="importmap">{"imports":{"squint-cljs/core.js":"/squint/core.js"}}</script>
+<script type="module">
+import {commands as builtinCommands} from "/commands.js";
+import {commands as myCommands} from "/my-commands.js";
+{
 const data=JSON.parse(document.getElementById('data').textContent);
 const tickets=data.nodes;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -199,19 +203,8 @@ function when(s){const end=new Date(s.end),mins=Math.round((end-new Date(s.start
 // The click menu: six fixed slices round the ticket.
 // Every command once: what it does and, when it needs the right ticket, whether it applies.
 // `t` is the ticket's data, or null for none. Menus and key bindings only say where each command goes.
-const CMD={
- "agent-resume-or-start":{enabled:t=>!!t&&(t.sessions.length>0||t.canStart),run:t=>t.sessions.length?act("resume",t.key,latest(t).id):act("start",t.key)},
- "agent-new-session":{enabled:t=>!!t?.canStart,run:t=>act("start",t.key)},
- "agent-list-sessions":{enabled:t=>!!t&&(t.sessions.length>0||t.canStart),run:t=>sessionsFor(t)},
- "pr-review":{enabled:t=>!!t?.pr&&!["merged","closed"].includes(t.pr.state),run:t=>act("review",t.key)},
- "pr-explain":{enabled:t=>!!t?.pr,run:t=>act("explain",t.key)},
- "claude-in-repo":{run:()=>act("claude")},
- "open-ticket":{run:t=>go(t?(t.kind==="issue"?t.url:t.pr.url):document.querySelector('h1 a').href)},
- "open-in-linear":{enabled:t=>t?.kind==="issue",run:t=>go(t.url)},
- "open-in-github":{enabled:t=>!!t?.pr,run:t=>go(t.pr.url)},
- "open-in-todoist":{enabled:t=>!!t?.todoist,run:t=>go(t.todoist)},
- "open-todoist-inbox":{enabled:()=>!!data.inbox,run:()=>go(data.inbox)},
- "show-description":{enabled:t=>!!t,run:()=>withTicket(showPeek)},
+// These are the page's own: moving, searching and its menus. Commands that act on a ticket come from commands.cljs.
+const PAGE_COMMANDS={
  "toggle-description":{run:()=>togglePeek()},
  "switch-project":{run:()=>projectSelect.focus()},
  "refresh-project":{run:()=>refresh()},
@@ -231,7 +224,17 @@ const CMD={
  "open-go-ring":{run:()=>openRingHere("g")},
  "execute-command":{run:()=>openPalette()},
  "describe-bindings":{run:()=>showAllKeys()}};
-const applies=(cmd,t)=>!!(CMD[cmd].enabled?.(t)??true);
+// Commands from commands.cljs, where yours replace the built-in ones by name, return effects as
+// data for the page to carry out. ctx is what they may need besides the ticket.
+const ctx={inbox:data.inbox,"project-url":document.querySelector('h1 a').href};
+const EFFECTS={
+ open:(t,url)=>go(url),
+ act:(t,verb,key,session)=>act(verb,key,session),
+ sessions:t=>sessionsFor(t),
+ describe:()=>withTicket(showPeek)};
+const fromLisp=c=>({enabled:c.when&&(t=>c.when(t,ctx)),run:t=>c.run(t,ctx).forEach(([effect,...args])=>EFFECTS[effect](t,...args))});
+const CMD={...PAGE_COMMANDS,...Object.fromEntries(Object.entries({...builtinCommands,...myCommands}).map(([name,c])=>[name,fromLisp(c)]))};
+const applies=(cmd,t)=>{const enabled=CMD[cmd].enabled;return !enabled||!!enabled(t)};
 
 // Seven slices, Resume straight up, the rest clockwise from it.
 const SPAN=360/7,at=i=>-90+i*SPAN;
