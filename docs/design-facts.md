@@ -1,4 +1,4 @@
-# Design: essential state, derived relations, feeders and observers
+# Design: essential state, derived relations, sources and observers
 
 Status: proposal. Nothing here is built yet.
 
@@ -22,7 +22,7 @@ app saw in the outside world. It is the only thing stored.
 **Derived relations** are everything that can be worked out from essential state. They are
 declarations, not functions, and are never stored as facts.
 
-**Feeders** turn input into essential state, and do nothing else.
+**Sources** (the paper calls them feeders) turn input into essential state, and do nothing else.
 
 **Observers** watch one derived relation each and act when its value changes: draw part of the
 screen, open a browser, start Claude.
@@ -33,7 +33,7 @@ to work out eagerly. Hints change how fast the app is, never what it does.
 ## Essential state
 
 Essential state is a log of facts. A fact is `[entity attribute value]`, plus when it was recorded and
-which feeder recorded it:
+which source recorded it:
 
 ```clojure
 {:e "ABC-2802" :a :ticket/state :v :in-review :at 1765370000000 :from :linear}
@@ -59,20 +59,20 @@ What counts as essential:
 
 Nothing else is stored. In particular, nothing derived is ever written back as a fact.
 
-## Feeders
+## Sources
 
-A feeder turns one kind of input into facts:
+A source turns one kind of input into facts:
 
 - the keyboard and pointer;
 - the pollers for Linear, GitHub, Todoist and the transcripts, each recording only what changed since
   its last poll;
 - the observers that act on the world, when the world answers.
 
-Turning raw input into what it means is part of feeding. When a drag ends, the pointer feeder records
-where the thing was dropped. When a key sequence completes, the keyboard feeder records the request
+Turning raw input into what it means is part of a source's job. When a drag ends, the pointer source records
+where the thing was dropped. When a key sequence completes, the keyboard source records the request
 it amounts to, such as `{:request/kind :review :request/ticket "ABC-2802"}`.
 
-Each feeder writes as a subject (the keyboard as the page's session, a poller as the server), and the
+Each source writes as a subject (the keyboard as the page's session, a poller as the server), and the
 place a fact is stored checks that its writer may write it.
 
 ## Derived relations are declarations
@@ -115,11 +115,11 @@ The paper describes observers as both "live-queries" and "triggers".
 
 - Each part of the screen is an observer: the ring observes `ring-items`; the card for a ticket
   observes `(card "ABC-2802")`. Only the parts whose relation changed are redrawn.
-- Starting Claude observes `request-under-way`, and when Claude is running, feeds back the session
+- Starting Claude observes `request-under-way`, and when Claude is running, reports back the session
   as a response.
 - Sending facts between places is an observer too (see below).
 
-An observer never records what it observed. It may only feed back something new from outside, such
+An observer never records what it observed. It may only report back something new from outside, such
 as Claude's response. Because nothing derived is ever written back, there are no loops.
 
 ## Audience
@@ -271,10 +271,10 @@ things through it.
 
 ## Order of work
 
-1. The server's log, the pollers as feeders, and pushing new facts to the page. Two places only:
+1. The server's log, the pollers as sources, and pushing new facts to the page. Two places only:
    the page (session) and your server (user). The page still renders as it does now, but updates by
    itself.
-2. The page's own feeders, declarations and observers, starting with the keyboard ring and the
+2. The page's own sources, declarations and observers, starting with the keyboard ring and the
    command list, which are already driven by data.
 3. Graph layout as data, and the graphs drawn by observers.
 4. Your own `commands.cljs` grows into declarations and observers of your own.
