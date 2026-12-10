@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Compiles the Squint sources and tests into a scratch directory and runs the tests with node.
+# Run inside the flake (nix develop), which provides node and $SQUINT_DIR.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+mkdir -p "$out/node_modules" && ln -s "$SQUINT_DIR" "$out/node_modules/squint-cljs"
+compile() {
+  node --input-type=module -e "
+    import {compileString} from '$SQUINT_DIR/index.js';
+    import fs from 'node:fs';
+    fs.writeFileSync(process.argv[2], compileString(fs.readFileSync(process.argv[1], 'utf8'), {}));" "$1" "$2"
+}
+compile "$repo/src/project_graph/datalog.cljs" "$out/datalog.mjs"
+for t in "$repo"/test/*_test.cljs; do
+  name=$(basename "$t" .cljs)
+  compile "$t" "$out/$name.mjs"
+  node "$out/$name.mjs"
+done

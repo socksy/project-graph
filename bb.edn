@@ -2,5 +2,7 @@
  :tasks {graph {:doc "Serve the local project graph (--port N, --open)"
                 :requires ([project-graph.server])
                 :task (apply project-graph.server/-main *command-line-args*)}
+         test {:doc "Run the Squint tests (needs nix develop)"
+               :task (shell "bin/test")}
          app {:doc "Build the desktop app, which runs the server while its window is open"
               :task (shell "bin/build-app")}}}
