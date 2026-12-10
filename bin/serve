@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Compiles the platform, the shared components and your own (mine/ in the working directory),
+# then starts the server. Run inside the flake, which provides node and $SQUINT_DIR.
+set -euo pipefail
+root=${PROJECT_GRAPH_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
+out=${XDG_CACHE_HOME:-$HOME/.cache}/project-graph/build
+rm -rf "$out/mine"
+node "$root/bin/build.mjs" "$out" "$root" platform components
+node "$root/bin/build.mjs" "$out" "$PWD" mine
+exec node "$out/platform/server.mjs" "$@"

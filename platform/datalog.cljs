@@ -320,14 +320,15 @@
      (f ts))))
 
 (defn transact!
-  "Adds facts {:e :a :v} to the log, updates current values, and calls the observers of rules
-  that read a changed attribute and whose tuples changed. Returns the changed attributes."
+  "Records the facts {:e :a :v} that change a current value, in the log and the indexes, and calls
+  the observers of rules that read a changed attribute and whose tuples changed. Returns the
+  changed attributes."
   [db facts]
   (let [changed (js/Set.)]
     (doseq [{:keys [e a v] :as fact} facts]
-      (.push (:log db) fact)
       (let [old (current db e a)]
         (when (not= (vkey old) (vkey v))
+          (.push (:log db) fact)
           (unindex! db e a old)
           (index! db e a v)
           (.add changed a))))

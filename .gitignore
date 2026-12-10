@@ -6,3 +6,4 @@ src-tauri/target/
 server.log
 src-tauri/gen/
 commands.cljs
+mine/
