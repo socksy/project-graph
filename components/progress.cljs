@@ -107,7 +107,8 @@
                   [:section {:class "ms progress"} [:h2 "Progress"]
                    [:div {:class "progress-grid"}
                     [:div
-                     (when (seq weeks)
+                     (if (empty? weeks)
+                       [:p {:class "empty"} "No tickets in this project yet."]
                        [[:p {:class "headline"} [:b done] " done, " [:b review] " in review, " [:b draft] " in draft PRs, "
                          [:b open] " with no PR yet" (when target (str " · target " (day-label target)))]
                         [:p {:class "pace"} (pace-text p)]

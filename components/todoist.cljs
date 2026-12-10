@@ -7,8 +7,8 @@
 
 (def component
   {:name "todoist"
-   :commands {"open-in-todoist" {:when (fn [t] (:todoist t)) :run (fn [t] [[:open (:todoist t)]])}
-              "open-todoist-inbox" {:when (fn [_ ctx] ((:current ctx) "todoist" "todoist/inbox"))
+   :commands {"open-in-todoist" {:when (fn [t] (:todoist t)) :why (fn [t] (str (:key t) " has no Todoist task")) :run (fn [t] [[:open (:todoist t)]])}
+              "open-todoist-inbox" {:when (fn [_ ctx] ((:current ctx) "todoist" "todoist/inbox")) :why "Your Todoist inbox project wasn't found"
                                     :run (fn [_ ctx] [[:open ((:current ctx) "todoist" "todoist/inbox")]])}}
    :schema {"todoist/linear-id" {:audience :user}
             "todoist/inbox" {:audience :user}}

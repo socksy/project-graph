@@ -11,9 +11,7 @@
 (def SPAN (/ 360 7))
 (defn- at [i] (+ -90 (* i SPAN)))
 (defn- latest [t] (last (:sessions t)))
-(defn- day [s] (.slice (or (:end s) "") 5 10))
-
-(defn- session-sub [t] (if (seq (:sessions t)) (str "latest " (day (latest t))) "new session"))
+(defn- session-sub [tk] (if (seq (:sessions tk)) (str "latest " (t/short-date (:end (latest tk)))) "new session"))
 (defn- pr-sub [t] (if (:pr t) (str "#" (get-in t [:pr :number]) " " (get-in t [:pr :state])) "no PR"))
 (defn- linear-sub [t] (if (= "issue" (:kind t)) (:key t) "no issue"))
 (defn- todoist-sub [t] (if (:todoist t) "task" "no task"))
@@ -67,6 +65,7 @@
 
 (def WRAP (str "qwertyuiop" "hjkl" "mnbvcxz" "gfdsa"))
 (def GAP 30)
+(def GROUP-GAP 40)
 (def HUB 50)
 (def INNER [56 116])
 (def OUTER [122 206])
@@ -77,22 +76,22 @@
 
 (def key-angles
   "Each ring's angle for each letter. A letter keeps its angle in both circles, and is pushed
-  apart only from letters shown with it: the groups in the inner circle, or one group's actions
-  in the outer one."
+  apart only from letters shown with it: the groups in the inner circle (GROUP-GAP apart), or one
+  group's actions in the outer one (GAP apart)."
   (into {}
         (for [[leader menu] rings]
-          (let [shown-together (cons (map :key menu) (keep #(seq (map :key (:actions %))) menu))
-                ks (vec (distinct (mapcat identity shown-together)))
+          (let [shown-together (cons [GROUP-GAP (map :key menu)] (keep #(when (seq (:actions %)) [GAP (map :key (:actions %))]) menu))
+                ks (vec (distinct (mapcat second shown-together)))
                 natural (fn [k] (mod (+ 270 (* (- (.indexOf WRAP k) 4.5) (/ 360 (count WRAP)))) 360))
-                pairs (vec (distinct (for [group shown-together a group b group :when (< (.indexOf ks a) (.indexOf ks b))] [a b])))
+                pairs (vec (for [[gap group] shown-together a group b group :when (< (.indexOf ks a) (.indexOf ks b))] [a b gap]))
                 at (atom (into {} (map (fn [k] [k (natural k)]) ks)))]
             (loop [pass 0]
               (let [moved (atom false)]
-                (doseq [[a b] pairs]
+                (doseq [[a b gap] pairs]
                   (let [d (signed-gap (get @at a) (get @at b))
                         dir (if (zero? d) (if (< (natural a) (natural b)) 1 -1) (js/Math.sign d))]
-                    (when (< (js/Math.abs d) (- GAP 1e-6))
-                      (let [push (/ (- GAP (js/Math.abs d)) 2)]
+                    (when (< (js/Math.abs d) (- gap 1e-6))
+                      (let [push (/ (- gap (js/Math.abs d)) 2)]
                         (swap! at update a - (* dir push))
                         (swap! at update b + (* dir push))
                         (reset! moved true)))))
@@ -298,13 +297,20 @@
       (let [a (/ (js/Math.atan2 dy dx) RAD)]
         (first (sort-by #(angle-gap a (:angle (nth slices %))) (range (count slices)))))))
 
+(defn- with-hotkey
+  "A slice's name with the first letter that is its key marked, like a menu accelerator."
+  [name k]
+  (let [i (.indexOf (.toLowerCase name) k)]
+    (if (neg? i) (esc name)
+        (str (esc (subs name 0 i)) "<tspan class=\"hk\">" (esc (subs name i (inc i))) "</tspan>" (esc (subs name (inc i)))))))
+
 (defn- pie-svg [tk hi]
   (let [n (count (:sessions tk))]
     (str (apply str (map-indexed
                      (fn [i s] (let [c (highlight-class (applies? (:cmd s) tk) (= i hi))
                                      x (.toFixed (* (js/Math.cos (* (:angle s) RAD)) 96) 1) y (* (js/Math.sin (* (:angle s) RAD)) 96)]
                                  (str "<path class=\"w" c "\" d=\"" (wedge (:angle s)) "\"/>"
-                                      "<text class=\"" c "\" x=\"" x "\" y=\"" (.toFixed (- y 7) 1) "\">" (esc (label (:name s) tk)) "</text>"
+                                      "<text class=\"" c "\" x=\"" x "\" y=\"" (.toFixed (- y 7) 1) "\">" (with-hotkey (label (:name s) tk) (:hotkey s)) "</text>"
                                       "<text class=\"sub" c "\" x=\"" x "\" y=\"" (.toFixed (+ y 9) 1) "\">" (esc (label (:sub s) tk)) "</text>")))
                      slices))
          "<circle class=\"hub\" r=\"" (- HUB 4) "\"/><text class=\"t\" y=\"-5\">" (esc (t/heading tk)) "</text>"
@@ -313,18 +319,18 @@
 (defn- hit-at [dx dy leader group]
   (let [menu (get rings leader) angles (get key-angles leader)
         r (js/Math.hypot dx dy) a (mod (+ (/ (js/Math.atan2 dy dx) RAD) 360) 360)
-        near (fn [items] (first (filter #(<= (angle-gap a (get angles (:key %))) (/ GAP 2)) items)))]
+        near (fn [items gap] (first (filter #(<= (angle-gap a (get angles (:key %))) (/ gap 2)) items)))]
     (cond (< r HUB) {:hub true}
-          (<= r (+ (second INNER) 3)) {:group (near menu)}
+          (<= r (+ (second INNER) 3)) {:group (near menu GROUP-GAP)}
           :else (let [g (first (filter #(= group (:key %)) menu))]
-                  (if (and (:actions g) (<= r (+ (second OUTER) 60))) {:action (near (:actions g))} {})))))
+                  (if (and (:actions g) (<= r (+ (second OUTER) 60))) {:action (near (:actions g) GAP)} {})))))
 
 (defn- ring-svg [tk leader group hi]
   (let [menu (get rings leader) angles (get key-angles leader)]
   (str (apply str (for [g menu :let [on (= group (:key g)) c (get angles (:key g))
                                        cls (cond on " on" (and (:cmd g) (not (applies? (:cmd g) tk))) " off" :else "")
                                        [x y] (spot angles (:key g) 86)]]
-                    (str "<path class=\"w grp" cls "\" d=\"" (arc (first INNER) (second INNER) (+ (- c (/ GAP 2)) 1) (- (+ c (/ GAP 2)) 1)) "\"/>"
+                    (str "<path class=\"w grp" cls "\" d=\"" (arc (first INNER) (second INNER) (+ (- c (/ GROUP-GAP 2)) 1) (- (+ c (/ GROUP-GAP 2)) 1)) "\"/>"
                          "<text class=\"k" cls "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (- y 6) 1) "\">" (:key g) "</text>"
                          "<text class=\"" cls "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (+ y 10) 1) "\">" (esc (:name g)) "</text>")))
        (apply str (for [a (:actions (first (filter #(= group (:key %)) menu)))
@@ -344,6 +350,12 @@
 
 (declare palette-matches idle!)
 
+(defn- light!
+  "Lights the menu's ticket and what blocks it, else the search's matches, else nothing."
+  [ui]
+  (let [k (when-not (and (= "ring" (:mode ui)) (not (:visible ui))) (:key ui))]
+    (if (and (nil? k) (seq (search-words))) (show-matches!) (highlight! k))))
+
 (defn- show!
   "The menus as they should be for a state value."
   [next]
@@ -356,7 +368,7 @@
       (set! (.-hidden palette) (not= "palette" (:mode ui)))
       (when (and (= "palette" (:mode prev)) (not= "palette" (:mode ui)))
         (some-> (:el prev) (.focus #js {:preventScroll true})))
-      (highlight! (if (and (= "ring" (:mode ui)) (not (:visible ui))) nil (:key ui)))
+      (light! ui)
       (case (:mode ui)
         "pie" (do (set! (.. pie -style -left) (str (:x ui) "px")) (set! (.. pie -style -top) (str (:y ui) "px"))
                   (set! (.-innerHTML (el "pie-body")) (pie-svg tk (:hi ui))))
@@ -366,7 +378,7 @@
         "list" (do (set! (.-innerHTML lst)
                          (str (when (:can-start tk) "<button data-new><b>New session</b></button>")
                               (apply str (for [[i s] (reverse (map-indexed vector (:sessions tk)))]
-                                           (str "<div class=\"row\"><button data-i=\"" i "\"><b>" (esc (if (seq (:title s)) (:title s) "Untitled session")) "</b><small>" (esc (when-text s)) "</small></button>"
+                                           (str "<div class=\"row\"><button data-i=\"" i "\"><b>" (esc (if (seq (:title s)) (:title s) "Untitled session")) "</b><small>" (esc (str (when-text s) (when (seq (:branch s)) (str " · " (:branch s))))) "</small></button>"
                                                 "<button class=\"drop\" tabindex=\"-1\" data-drop=\"" i "\" title=\"Not about this ticket (x)\">×</button></div>")))
                               (when (seq (:sessions tk)) "<p class=\"hint\">x: not about this ticket</p>")))
                    (let [r (.getBoundingClientRect lst)]
@@ -375,6 +387,7 @@
                    (let [bs (.querySelectorAll lst "button:not(.drop)")]
                      (if (zero? (.-length bs)) (idle!) (.focus (or (aget bs (min (or (:sel ui) 0) (dec (.-length bs)))) (aget bs 0))))))
         "palette" (let [cs (palette-matches)]
+                    (set! (.-textContent (el "palette-for")) (if tk (str "For " (t/heading tk) " · " (:title tk)) "No ticket selected"))
                     (set! (.-innerHTML (el "palette-list"))
                           (if (seq cs)
                             (apply str (map-indexed (fn [i c] (str "<button data-i=\"" i "\" class=\"" (when (= i (:sel ui)) "sel") (when-not (applies? (:cmd c) tk) " off") "\">"
@@ -426,7 +439,11 @@
   "Why a command can't run for a ticket, or nil when it can."
   [cmd tk]
   (when-not (applies? cmd tk)
-    (str cmd " doesn't apply " (if tk (str "to " (:key tk)) "without a ticket"))))
+    (let [why (:why (command cmd))]
+      (cond (string? why) why
+            (and why tk) (why tk)
+            tk (str cmd " doesn't apply to " (:key tk))
+            :else "Pick a ticket first: click one, or move with hjkl"))))
 
 (defn- run!
   "Runs a command for a ticket, or says why it can't. Closes the menus first."
@@ -493,14 +510,27 @@
   (let [words (filter seq (.split (.toLowerCase (.-value (el "palette-input"))) (js/RegExp. "[\\s-]+")))]
     (filter (fn [c] (every? #(.includes (:cmd c) %) words)) (command-list))))
 
+(defn- help-sections
+  "Every key, grouped as the menus group them, then the commands with no key."
+  []
+  (let [keyed (set (mapcat (fn [[leader menu]] (mapcat (fn [g] (if (:cmd g) [(:cmd g)] (map :cmd (:actions g)))) menu)) rings))]
+    (concat
+     [["Keys" (concat (map (fn [[k c]] [k c]) bindings) [["Esc / C-g" "cancel"] ["⌫" "back a level in a ring"]])]
+      ["Click menu" (map (fn [s] [(:hotkey s) (:cmd s)]) slices)]]
+     (for [[leader menu] rings]
+       [leader (for [g menu :when (:cmd g)] [(:key g) (:cmd g)])])
+     (for [[leader menu] rings g menu :when (:actions g)]
+       [(str leader " " (:key g) " · " (:name g)) (for [a (:actions g)] [(:key a) (:cmd a)])])
+     [["By name only (:)" (for [c (command-list) :when (and (empty? (:keys c)) (not (contains? keyed (:cmd c))))] ["" (:cmd c)])]])))
+
 (defn- show-all-keys! []
   (let [w (el "whichkey")]
     (set! (.-hidden w) false)
     (set! (.-innerHTML w)
-          (apply str (for [[k l] (concat (map (fn [c] [(.join (vec (:keys c)) " / ") (:cmd c)]) (command-list))
-                                         [["⌫" "back a level in the SPC menu"] [(.join (vec (map :hotkey slices)) " ") "in the click menu"]
-                                          ["Esc / C-g" "cancel"]])]
-                       (str "<span><kbd>" (esc k) "</kbd> " (esc l) "</span>"))))))
+          (apply str (for [[title items] (help-sections) :when (seq items)]
+                       (str "<section><h5>" (esc title) "</h5>"
+                            (apply str (for [[k l] items] (str "<span>" (when (seq k) (str "<kbd>" (esc k) "</kbd> ")) (esc l) "</span>")))
+                            "</section>"))))))
 
 (def page-commands
   {"toggle-description" {:run (fn [] (if (.-hidden (el "peek")) (with-ticket show-peek!) (hide-peek!)) nil)}
@@ -629,7 +659,9 @@
       (do (.preventDefault e) (next-match! (if (.-shiftKey e) -1 1)))
       ;; Handled here, so a fullscreen app window doesn't also take Esc as "leave fullscreen".
       (or (= "Escape" (.-key e)) (and (.-ctrlKey e) (= "g" (.-key e))))
-      (do (.preventDefault e) (js/clearTimeout (:ring-timer @env)) (set! (.-hidden (el "whichkey")) true) (idle!) (echo []) (hide-peek!)
+      (do (.preventDefault e) (js/clearTimeout (:ring-timer @env)) (set! (.-hidden (el "whichkey")) true)
+          (set! (.-value (el "find")) "") (.remove (.-classList (el "find")) "none")
+          (idle!) (echo []) (hide-peek!)
           (when (.matches js/document.activeElement "input,select") (.blur js/document.activeElement)))
       (and (= "list" (:mode ui)) (= "x" (.-key e)))
       (when-let [i (some-> js/document.activeElement .-dataset .-i)]
@@ -672,7 +704,7 @@
        "<svg id=\"ring\" viewBox=\"-215 -215 430 430\" aria-hidden=\"true\"><defs><filter id=\"ring-shadow\" x=\"-30%\" y=\"-30%\" width=\"160%\" height=\"160%\"><feDropShadow dx=\"0\" dy=\"8\" stdDeviation=\"10\" flood-color=\"#000\" flood-opacity=\".25\"/></filter></defs><g id=\"ring-body\" filter=\"url(#ring-shadow)\"></g></svg>"
        "<svg id=\"pie\" viewBox=\"-145 -145 290 290\" aria-hidden=\"true\"><defs><filter id=\"pie-shadow\" x=\"-30%\" y=\"-30%\" width=\"160%\" height=\"160%\"><feDropShadow dx=\"0\" dy=\"8\" stdDeviation=\"10\" flood-color=\"#000\" flood-opacity=\".25\"/></filter></defs><g id=\"pie-body\" filter=\"url(#pie-shadow)\"></g></svg>"
        "<div id=\"keys\" aria-live=\"polite\" hidden></div><aside id=\"peek\" hidden></aside><div id=\"list\" hidden></div>"
-       "<div id=\"palette\" hidden><input id=\"palette-input\" placeholder=\"Run a command…\" aria-label=\"Command\" autocomplete=\"off\"><div id=\"palette-list\"></div></div>"
+       "<div id=\"palette\" hidden><input id=\"palette-input\" placeholder=\"Run a command…\" aria-label=\"Command\" autocomplete=\"off\"><p id=\"palette-for\"></p><div id=\"palette-list\"></div></div>"
        "<div id=\"whichkey\" hidden></div><div id=\"toast\" role=\"status\"></div>"))
 
 (defn- start! [ctx]
@@ -683,11 +715,18 @@
     (.append (js/document.getElementById "slot-header") (js/document.getElementById "find"))
     (reset! els (into {} (map (fn [id] [id (js/document.getElementById id)])
                               ["find" "ring" "ring-body" "pie" "pie-body" "keys" "peek" "list" "palette" "palette-input"
-                               "palette-list" "whichkey" "toast"])))
+                               "palette-for" "palette-list" "whichkey" "toast"])))
     (reset! env {:ctx ctx :commands commands :model {:nodes {} :edges []} :asked {}})
     ;; Script errors would otherwise be invisible inside the desktop app.
     (js/addEventListener "error" (fn [e] (toast (str "Page error: " (.-message e)))))
-    (js/addEventListener "unhandledrejection" (fn [e] (toast (str "Page error: " (or (some-> (.-reason e) .-message) (.-reason e))))))
+    (js/addEventListener "unhandledrejection"
+                         (fn [e] (let [m (str (or (some-> (.-reason e) .-message) (.-reason e)))]
+                                   ;; Chrome and WebKit's words for a request that never reached the server.
+                                   (toast (if (contains? #{"Failed to fetch" "Load failed"} m)
+                                            "Couldn't reach the server, so that change wasn't saved"
+                                            (str "Page error: " m))))))
+    ;; A view redraw replaces its cards, so whatever was lit is lit again on the new ones.
+    (.observe (js/MutationObserver. (fn [] (light! @state))) (js/document.getElementById "slot-main") #js {:childList true :subtree true})
     ;; The focused ticket carries a class, as WebKit doesn't always repaint :focus-visible.
     (js/document.addEventListener "focusin" (fn [e] (when (some-> (.-target e) (.matches ".card")) (.add (.-classList (.-target e)) "focused"))))
     (js/document.addEventListener "focusout" (fn [e] (some-> (.-target e) .-classList (.remove "focused"))))

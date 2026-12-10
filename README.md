@@ -39,7 +39,7 @@ The platform (`platform/`) knows nothing about projects. Everything else is a co
 - `:rules`, Datalog relations, and `:fns` they call;
 - `:server` sources (polled for facts) and observers (acting when a rule gains a tuple);
 - `:page` sources, observers and views (hiccup, redrawn when the rules they watch change);
-- `:commands`, each with `:when` it applies to a ticket and a `:run` that returns effects such as `[:open url]`;
+- `:commands`, each with `:when` it applies to a ticket, an optional `:why` that says why not, and a `:run` that returns effects such as `[:open url]`;
 - `:css`.
 
 | component | what it does |

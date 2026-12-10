@@ -51,7 +51,7 @@
 
 (def component
   {:name "github"
-   :commands {"open-in-github" {:when (fn [t] (:pr t)) :run (fn [t] [[:open (get-in t [:pr :url])]])}}
+   :commands {"open-in-github" {:when (fn [t] (:pr t)) :why (fn [t] (str (:key t) " has no PR")) :run (fn [t] [[:open (get-in t [:pr :url])]])}}
    :schema (merge (into {} (map (fn [a] [a {:audience :user}])
                                 ["pr/number" "pr/title" "pr/state" "pr/checks" "pr/created" "pr/merged" "pr/closed"
                                  "pr/head" "pr/author" "pr/repo"]))

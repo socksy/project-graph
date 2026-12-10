@@ -69,7 +69,8 @@
                            :else (let [facts (vec (scan (.basename path file ".jsonl") (.readFileSync fs full "utf8")))]
                                    (swap! scanned assoc full {:stamp stamp :facts facts})
                                    facts))))
-                 (filter #(.endsWith % ".jsonl")
+                 ;; A subagent's transcript is part of its session, not a session of its own.
+                 (filter #(and (.endsWith % ".jsonl") (not (.includes % "/subagents/")))
                          (when (.existsSync fs root) (.readdirSync fs root #js {:recursive true})))))))
 
 ;; Starting sessions
@@ -154,14 +155,17 @@
 
 (def commands
   {"agent-resume-or-start" {:when (fn [t] (and t (or (seq (:sessions t)) (:can-start t))))
+                            :why (fn [t] (str (:key t) " has no sessions, and no branch to start one on"))
                             :run (fn [t] (if-let [s (last (:sessions t))]
                                            [[:request "resume" (:key t) (:id s)]]
                                            [[:request "start" (:key t)]]))}
-   "agent-new-session" {:when (fn [t] (:can-start t)) :run (fn [t] [[:request "start" (:key t)]])}
-   "agent-list-sessions" {:when (fn [t] (and t (or (seq (:sessions t)) (:can-start t)))) :run (fn [_] [[:sessions]])}
+   "agent-new-session" {:when (fn [t] (:can-start t)) :why (fn [t] (str (:key t) " has no branch to start a session on")) :run (fn [t] [[:request "start" (:key t)]])}
+   "agent-list-sessions" {:when (fn [t] (and t (or (seq (:sessions t)) (:can-start t))))
+                          :why (fn [t] (str (:key t) " has no sessions, and no branch to start one on")) :run (fn [_] [[:sessions]])}
    "pr-review" {:when (fn [t] (and (:pr t) (not (contains? #{"merged" "closed"} (get-in t [:pr :state])))))
+                :why (fn [t] (if (:pr t) (str "Its PR is already " (get-in t [:pr :state])) (str (:key t) " has no PR to review")))
                 :run (fn [t] [[:request "review" (:key t)]])}
-   "pr-explain" {:when (fn [t] (:pr t)) :run (fn [t] [[:request "explain" (:key t)]])}
+   "pr-explain" {:when (fn [t] (:pr t)) :why (fn [t] (str (:key t) " has no PR to explain")) :run (fn [t] [[:request "explain" (:key t)]])}
    "claude-in-repo" {:run (fn [_] [[:request "claude" nil]])}})
 
 (def component
@@ -183,7 +187,8 @@
             [(linked-session ?k ?s) [?k :ticket/links ?u] [?u :pr/head ?b] [?s :session/branch ?b] (not (about-another ?s ?k))]
             [(unrelated ?s ?k) [?x :unrelated/session ?s] [?x :unrelated/ticket ?k]]
             [(about-another ?s ?k) [?s :session/mentions ?m] [?k :ticket/title _] [(not= ?m ?k)] (not [?s :session/mentions ?k])]
-            [(session-row ?k ?s ?end ?title) (ticket-session ?k ?s) [?s :session/end ?end] [(get-else ?s :session/title "") ?title]]
+            [(session-row ?k ?s ?end ?title ?branch) (ticket-session ?k ?s) [?s :session/end ?end]
+             [(get-else ?s :session/title "") ?title] [(get-else ?s :session/branch "") ?branch]]
             [(request-waiting ?r) [?r :request/verb _] (not [?r :request/outcome _])]
             [(request-outcome ?r ?outcome) [?r :request/outcome ?outcome]]]
    :server

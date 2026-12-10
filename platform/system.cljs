@@ -10,7 +10,8 @@
 ;;   :fns      functions the rules call by name
 ;;   :server   {:sources [...] :observers [...]}, run by the server
 ;;   :page     {:sources [...] :observers [...] :views [...]}, run in the page
-;;   :commands {"name" {:when (fn [t ctx]) :run (fn [t ctx] effects)}}, run from the menus
+;;   :commands {"name" {:when (fn [t ctx]) :why (string or fn of t) :run (fn [t ctx] effects)}}, run from the menus;
+;;               :why says in words why :when refused
 ;;   :css      a string of CSS for the page
 ;;
 ;; A source is {:name, :every seconds, :watch "rule", :poll (fn [ctx] promise-of {:scope s :facts [...]})}

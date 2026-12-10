@@ -13,7 +13,7 @@
 ;;   pr-row         ?url ?number ?title ?state ?checks ?created ?merged ?closed ?head ?author ?repo
 ;;   ticket-pr      ?ticket ?url ?number ?state
 ;;   review-request ?url             (PRs waiting on your review)
-;;   session-row    ?ticket ?session ?end ?title
+;;   session-row    ?ticket ?session ?end ?title ?branch
 ;;   ticket-task    ?ticket ?url     (a task tracking the ticket)
 (ns tickets)
 
@@ -101,7 +101,7 @@
                                     (#(assoc % :rr? (contains? rr (:url %))))))
                        n (assoc n :pr pr)]
                    (assoc n
-                          :sessions (vec (sort-by :end (map (fn [[_ s end title]] {:id s :end end :title title})
+                          :sessions (vec (sort-by :end (map (fn [[_ s end title branch]] {:id s :end end :title title :branch branch})
                                                             (get sessions (:key n)))))
                           :parent (when (contains? keys (:parent n)) (:parent n))
                           :recent? (boolean (and (:updated-at n) (> (js/Date.parse (:updated-at n)) (- now day-ms))))
@@ -131,11 +131,14 @@
            tickets))
 
 (defn mine
-  "Your open tickets, split by whether anything open blocks them, and PRs waiting on your review."
+  "Your open tickets: ready to work on, blocked by something open, or in review and so waiting on
+  others. And PRs waiting on your review."
   [{:keys [nodes]}]
-  (let [open (by-working-order (filter #(and (:mine? %) (not= "done" (:state %))) (vals nodes)))]
-    {:ready (vec (remove #(seq (:blocked-by %)) open))
-     :blocked (vec (filter #(seq (:blocked-by %)) open))
+  (let [open (by-working-order (filter #(and (:mine? %) (not= "done" (:state %))) (vals nodes)))
+        to-do (remove #(= "review" (:state %)) open)]
+    {:ready (vec (remove #(seq (:blocked-by %)) to-do))
+     :blocked (vec (filter #(seq (:blocked-by %)) to-do))
+     :in-review (vec (filter #(= "review" (:state %)) open))
      :reviews (vec (sort-by :key (filter #(get-in % [:pr :rr?]) (vals nodes))))}))
 
 (defn section-tickets [{:keys [nodes]} cluster]

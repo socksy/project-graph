@@ -8,6 +8,8 @@
 (def card-w 230)
 (def card-h 80)
 
+(defn- place [m n] (or (:name (first (filter #(= (:id %) (:cluster n)) (:clusters m)))) "another project"))
+
 (defn card
   "A ticket as a card. Every card has the ticket's key, so menus and keys find it."
   ([m n] (card m n {}))
@@ -15,7 +17,7 @@
    [:button {:class (str "card " (t/classes n) (when stub? " stub")) :data-key (:key n) :title (:title n)}
     [:b (t/heading n) (when with-state? (str " · " (.toLowerCase (get t/state-names (:state n) ""))))]
     [:span (:title n)]
-    (when-not stub? (when-let [sub (t/subline n)] [:small sub]))
+    (if stub? [:small (str "in " (place m n))] (when-let [sub (t/subline n)] [:small sub]))
     (when-not stub? (when-let [b (t/blocked-line m n)] [:small {:class "blocked"} b]))]))
 
 (defn- lane [m label tickets opts]
@@ -57,6 +59,12 @@
                      [:div {:class "cards"} (for [n ts] (card m n))])
          (lane m (get t/state-names state) ts {})))]))
 
+(def ^:private card-key
+  [:p {:class "card-key"}
+   [:span [:i {:class "mine"}] "yours"] [:span [:i {:class "theirs"}] "someone else's"]
+   [:span [:i {:class "unassigned"}] "unassigned"] [:span [:i {:class "stub"}] "drawn here from another milestone"]
+   [:span [:b {:class "dot"} "●"] "changed in the last day"]])
+
 (defn- section-label [{:keys [name]} tickets]
   (str name " · " (count (filter #(= "done" (:state %)) tickets)) "/" (count tickets) " done"))
 
@@ -69,11 +77,12 @@
      {:name "mine" :watch t/watched
       :render (fn [rows _]
                 (let [m (t/model rows (js/Date.now))
-                      {:keys [ready blocked reviews]} (t/mine m)
-                      lanes (for [[label ts] [["Ready to work on" ready] ["Blocked" blocked] ["Waiting on your review" reviews]]
+                      {:keys [ready blocked in-review reviews]} (t/mine m)
+                      lanes (for [[label ts] [["Ready to work on" ready] ["Blocked" blocked]
+                                              ["In review, waiting on others" in-review] ["Waiting on your review" reviews]]
                                   :when (seq ts)]
                               (lane m label ts {:with-state? true}))]
-                  [:section {:class "ms yours"} [:h2 "Mine"]
+                  [:section {:class "ms yours"} [:div {:class "head"} [:h2 "Mine"] card-key]
                    (if (seq lanes) lanes
                        [:p {:class "empty"} "Nothing assigned to you or waiting on your review in this project."])]))}
      {:name "milestones" :watch (conj t/watched "fold-open")
@@ -87,4 +96,10 @@
    :css (str ".graph .card{position:absolute;width:" card-w "px;height:" card-h "px;transform:translate(-50%,-50%)}
 .graph .head{fill:var(--line);stroke:none}.graph .head.open{fill:var(--hot)}
 .graph .card small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.view-title{order:-1;flex:1 1 16em}")})
+.view-title{order:-1;flex:1 1 16em}
+#slot-main{display:flex;flex-direction:column}.view-mine{order:-1}
+.yours .head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;margin-bottom:12px}.yours .head h2{margin:0}
+.card-key{display:flex;flex-wrap:wrap;gap:2px 14px;margin:0;font-size:12px;color:var(--sub)}
+.card-key i{display:inline-block;width:14px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px;background:var(--bg);border:1.5px solid var(--edge)}
+.card-key i.unassigned{border-style:dashed}.card-key i.stub{--bg:transparent;--edge:var(--sub);border-style:dotted}
+.card-key .dot{color:var(--review);margin-right:5px}")})
