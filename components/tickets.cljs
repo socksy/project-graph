@@ -77,7 +77,6 @@
         pr-of (group-by first (get rows "ticket-pr"))
         sessions (group-by first (get rows "session-row"))
         tasks (into {} (map (fn [[k t]] [k t]) (get rows "ticket-task")))
-        edges (vec (get rows "block-edge"))
         issues (for [[k title state owner mine milestone parent created updated completed url branch project lid]
                      (get rows "ticket-row")]
                  {:key k :kind "issue" :title title :state state :owner owner :mine? mine
@@ -85,6 +84,8 @@
                   :parent parent :created-at created :updated-at updated :completed-at completed :url url
                   :branch branch :linear-id lid})
         keys (set (map :key issues))
+        ;; Only edges between tickets on the board: a canceled ticket blocks nothing.
+        edges (vec (filter (fn [[a b]] (and (contains? keys a) (contains? keys b))) (get rows "block-edge")))
         attached (set (map second (get rows "ticket-pr")))
         review-nodes (for [u rr :let [pr (get prs u)] :when (and pr (not (contains? attached u)))]
                        {:key (str (:repo pr) "#" (:number pr)) :kind "pr" :title (:title pr) :url u :state "review"
@@ -156,7 +157,7 @@
                            {} (filter (fn [[a b]] (and (contains? inside a) (contains? inside b))) edges))
         reach (fn [start] (loop [seen #{start} todo [start]]
                             (if (empty? todo) seen
-                                (let [new (remove #(contains? seen %) (get neighbours (last todo)))]
+                                (let [new (vec (remove #(contains? seen %) (get neighbours (last todo))))]
                                   (recur (into seen new) (into (vec (butlast todo)) new))))))]
     (->> linked
          (reduce (fn [gs {:keys [key]}] (if (some #(contains? % key) gs) gs (conj gs (reach key)))) [])

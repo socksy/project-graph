@@ -107,8 +107,9 @@
   (loop [todo [from] seen #{}]
     (if (empty? todo)
       seen
-      (let [more (remove #(contains? seen %) (get graph (first todo) []))]
-        (recur (concat (rest todo) more) (into seen more))))))
+      ;; Eager: loop variables are reassigned, so a lazy sequence would see later values.
+      (let [more (vec (remove #(contains? seen %) (get graph (first todo) [])))]
+        (recur (into (vec (rest todo)) more) (into seen more))))))
 
 (defn- dependency-order
   "Groups of rules that reach each other, each after every group it reads."
@@ -121,7 +122,7 @@
         (let [ready? (fn [g] (every? #(or (contains? (set g) %) (contains? placed %))
                                      (mapcat #(get closure %) g)))
               next-g (first (filter ready? left))]
-          (recur (conj order next-g) (into placed next-g) (remove #(= % next-g) left)))))))
+          (recur (conj order next-g) (into placed next-g) (vec (remove #(= % next-g) left))))))))
 
 (defn- compile-rules
   "Rules grouped by name and in dependency order, with what each relation reads, directly and

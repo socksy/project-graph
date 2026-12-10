@@ -71,28 +71,37 @@
 (def SIZE 215)
 (def RIM 140)
 
-(def key-angle
-  (let [ks (vec (distinct (mapcat (fn [g] (cons (:key g) (map :key (:actions g)))) (mapcat val rings))))
-        natural (fn [k] (mod (+ 270 (* (- (.indexOf WRAP k) 4.5) (/ 360 (count WRAP)))) 360))
-        order (vec (sort-by natural ks))
-        at (js/Array.from (map natural order))]
-    (loop [pass 0]
-      (when (< pass 500)
-        (let [moved (atom false)]
-          (dotimes [i (count at)]
-            (let [j (mod (inc i) (count at))
-                  g (mod (- (aget at j) (aget at i)) 360)]
-              (when (< g (- GAP 1e-6))
-                (let [d (/ (- GAP g) 2)]
-                  (aset at i (- (aget at i) d)) (aset at j (+ (aget at j) d)) (reset! moved true)))))
-          (when @moved (recur (inc pass))))))
-    (zipmap order (map #(mod % 360) at))))
+(defn- signed-gap [a b] (- (mod (+ (- b a) 540) 360) 180))
+
+(def key-angles
+  "Each ring's angle for each letter. A letter keeps its angle in both circles, and is pushed
+  apart only from letters shown with it: the groups in the inner circle, or one group's actions
+  in the outer one."
+  (into {}
+        (for [[leader menu] rings]
+          (let [shown-together (cons (map :key menu) (keep #(seq (map :key (:actions %))) menu))
+                ks (vec (distinct (mapcat identity shown-together)))
+                natural (fn [k] (mod (+ 270 (* (- (.indexOf WRAP k) 4.5) (/ 360 (count WRAP)))) 360))
+                pairs (vec (distinct (for [group shown-together a group b group :when (< (.indexOf ks a) (.indexOf ks b))] [a b])))
+                at (atom (into {} (map (fn [k] [k (natural k)]) ks)))]
+            (loop [pass 0]
+              (let [moved (atom false)]
+                (doseq [[a b] pairs]
+                  (let [d (signed-gap (get @at a) (get @at b))
+                        dir (if (zero? d) (if (< (natural a) (natural b)) 1 -1) (js/Math.sign d))]
+                    (when (< (js/Math.abs d) (- GAP 1e-6))
+                      (let [push (/ (- GAP (js/Math.abs d)) 2)]
+                        (swap! at update a - (* dir push))
+                        (swap! at update b + (* dir push))
+                        (reset! moved true)))))
+                (when (and @moved (< pass 500)) (recur (inc pass)))))
+            [leader (into {} (map (fn [[k v]] [k (mod v 360)]) @at))]))))
 
 (defn- angle-gap [a b] (js/Math.abs (- (mod (+ (- a b) 540) 360) 180)))
 (defn- pt [a r] (str (.toFixed (* (js/Math.cos (* a RAD)) r) 1) " " (.toFixed (* (js/Math.sin (* a RAD)) r) 1)))
 (defn- arc [r0 r1 a0 a1]
   (str "M" (pt a0 r0) "L" (pt a0 r1) "A" r1 " " r1 " 0 0 1 " (pt a1 r1) "L" (pt a1 r0) "A" r0 " " r0 " 0 0 0 " (pt a0 r0) "Z"))
-(defn- spot [k r] [(* (js/Math.cos (* (get key-angle k) RAD)) r) (* (js/Math.sin (* (get key-angle k) RAD)) r)])
+(defn- spot [angles k r] [(* (js/Math.cos (* (get angles k) RAD)) r) (* (js/Math.sin (* (get angles k) RAD)) r)])
 
 (defn- esc [s] (-> (str s) (.replaceAll "&" "&amp;") (.replaceAll "<" "&lt;") (.replaceAll ">" "&gt;") (.replaceAll "\"" "&quot;")))
 
@@ -145,7 +154,7 @@
   (let [blockers (reduce (fn [m [a b]] (update m b (fnil conj []) a)) {} (:edges (:model @env)))]
     (loop [seen #{k} todo [k]]
       (if (empty? todo) seen
-          (let [more (remove #(contains? seen %) (get blockers (last todo)))]
+          (let [more (vec (remove #(contains? seen %) (get blockers (last todo))))]
             (recur (into seen more) (into (vec (butlast todo)) more)))))))
 
 (defn- highlight! [k]
@@ -298,30 +307,32 @@
          "<circle class=\"hub\" r=\"" (- HUB 4) "\"/><text class=\"t\" y=\"-5\">" (esc (t/heading tk)) "</text>"
          "<text class=\"sub\" y=\"10\">hold: " n " session" (when (not= 1 n) "s") "</text>")))
 
-(defn- hit-at [dx dy menu group]
-  (let [r (js/Math.hypot dx dy) a (mod (+ (/ (js/Math.atan2 dy dx) RAD) 360) 360)
-        near (fn [items] (first (filter #(<= (angle-gap a (get key-angle (:key %))) (/ GAP 2)) items)))]
+(defn- hit-at [dx dy leader group]
+  (let [menu (get rings leader) angles (get key-angles leader)
+        r (js/Math.hypot dx dy) a (mod (+ (/ (js/Math.atan2 dy dx) RAD) 360) 360)
+        near (fn [items] (first (filter #(<= (angle-gap a (get angles (:key %))) (/ GAP 2)) items)))]
     (cond (< r HUB) {:hub true}
           (<= r (+ (second INNER) 3)) {:group (near menu)}
           :else (let [g (first (filter #(= group (:key %)) menu))]
                   (if (and (:actions g) (<= r (+ (second OUTER) 60))) {:action (near (:actions g))} {})))))
 
-(defn- ring-svg [tk menu group hi]
-  (str (apply str (for [g menu :let [on (= group (:key g)) c (get key-angle (:key g))
+(defn- ring-svg [tk leader group hi]
+  (let [menu (get rings leader) angles (get key-angles leader)]
+  (str (apply str (for [g menu :let [on (= group (:key g)) c (get angles (:key g))
                                        cls (cond on " on" (and (:cmd g) (not (applies? (:cmd g) tk))) " off" :else "")
-                                       [x y] (spot (:key g) 86)]]
+                                       [x y] (spot angles (:key g) 86)]]
                     (str "<path class=\"w grp" cls "\" d=\"" (arc (first INNER) (second INNER) (+ (- c (/ GAP 2)) 1) (- (+ c (/ GAP 2)) 1)) "\"/>"
                          "<text class=\"k" cls "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (- y 6) 1) "\">" (:key g) "</text>"
                          "<text class=\"" cls "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (+ y 10) 1) "\">" (esc (:name g)) "</text>")))
        (apply str (for [a (:actions (first (filter #(= group (:key %)) menu)))
                         :let [ok (applies? (:cmd a) tk) cls (cond (and (= a hi) ok) " hi" ok "" :else " off")
-                              c (get key-angle (:key a)) [x y] (spot (:key a) 164)]]
+                              c (get angles (:key a)) [x y] (spot angles (:key a) 164)]]
                     (str "<path class=\"w" cls "\" d=\"" (arc (first OUTER) (second OUTER) (+ (- c (/ GAP 2)) 1) (- (+ c (/ GAP 2)) 1)) "\"/>"
                          "<text class=\"k" (if (= cls " hi") "" cls) "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (- y 14) 1) "\">" (:key a) "</text>"
                          "<text class=\"" (if (= cls " hi") "" cls) "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (+ y 2) 1) "\">" (esc (label (:name a) tk)) "</text>"
                          "<text class=\"s" (if (= cls " off") cls "") "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (+ y 16) 1) "\">" (esc (or (label (:sub a) tk) "")) "</text>")))
        "<circle class=\"hub\" r=\"" (- HUB 4) "\"/><text class=\"t\" y=\"-6\">" (esc (if tk (t/heading tk) "project")) "</text>"
-       "<text class=\"s\" y=\"10\">" (if tk (str (count (:sessions tk)) " session" (when (not= 1 (count (:sessions tk))) "s")) "no ticket") "</text>"))
+       "<text class=\"s\" y=\"10\">" (if tk (str (count (:sessions tk)) " session" (when (not= 1 (count (:sessions tk))) "s")) "no ticket") "</text>")))
 
 (defn- when-text [s]
   (let [end (js/Date. (:end s)) mins (js/Math.round (/ (- end (js/Date. (or (:start s) (:end s)))) 60000))]
@@ -348,11 +359,11 @@
                   (set! (.-innerHTML (el "pie-body")) (pie-svg tk (:hi ui))))
         "ring" (do (set! (.. ring -style -left) (str (:x ui) "px")) (set! (.. ring -style -top) (str (:y ui) "px"))
                    (.setProperty (.-style ring) "--s" (:scale ui))
-                   (set! (.-innerHTML (el "ring-body")) (ring-svg tk (get rings (:leader ui)) (:group ui) (:hi ui))))
+                   (set! (.-innerHTML (el "ring-body")) (ring-svg tk (:leader ui) (:group ui) (:hi ui))))
         "list" (do (set! (.-innerHTML lst)
                          (str (when (:can-start tk) "<button data-new><b>New session</b></button>")
                               (apply str (for [[i s] (reverse (map-indexed vector (:sessions tk)))]
-                                           (str "<button data-i=\"" i "\"><b>" (esc (or (seq (:title s)) "Untitled session")) "</b><small>" (esc (when-text s)) "</small></button>")))))
+                                           (str "<button data-i=\"" i "\"><b>" (esc (if (seq (:title s)) (:title s) "Untitled session")) "</b><small>" (esc (when-text s)) "</small></button>")))))
                    (let [r (.getBoundingClientRect lst)]
                      (set! (.. lst -style -left) (str (max (+ js/scrollX 8) (min (- (:click-x ui) 24) (- (+ js/scrollX js/innerWidth) (.-width r) 8))) "px"))
                      (set! (.. lst -style -top) (str (max (+ js/scrollY 8) (min (- (:click-y ui) 24) (- (+ js/scrollY js/innerHeight) (.-height r) 8))) "px")))
@@ -490,7 +501,7 @@
 (defn- ring-hit [e]
   (let [ui @state]
     (if-not (:visible ui) {}
-            (hit-at (/ (- (.-pageX e) (:x ui)) (:scale ui)) (/ (- (.-pageY e) (:y ui)) (:scale ui)) (get rings (:leader ui)) (:group ui)))))
+            (hit-at (/ (- (.-pageX e) (:x ui)) (:scale ui)) (/ (- (.-pageY e) (:y ui)) (:scale ui)) (:leader ui) (:group ui)))))
 
 (defn- hold-for-sessions! [k]
   (swap! env assoc :hold (js/setTimeout (fn [] (swap! env assoc :hold nil :list-armed false)

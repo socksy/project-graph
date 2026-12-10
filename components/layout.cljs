@@ -19,9 +19,10 @@
         (let [id (first todo)
               l (if-let [ps (seq (get preds id))] (inc (apply max (map #(get layer % 0) ps))) 0)
               layer (assoc layer id l)
-              freed (filter #(= 1 (get waiting %)) (get succs id))
+              ;; Eager: loop variables are reassigned, so a lazy sequence would see later values.
+              freed (vec (filter #(= 1 (get waiting %)) (get succs id)))
               waiting (reduce #(update %1 %2 dec) waiting (get succs id))]
-          (recur (concat (rest todo) freed) waiting layer))))))
+          (recur (into (vec (rest todo)) freed) waiting layer))))))
 
 (defn- with-placeholders
   "Edges split into one-layer steps, through placeholder nodes [:via a b layer]."
@@ -116,7 +117,16 @@
                             (merge x-of (zipmap r (spread wants (mapv #(:w (size %)) r) gap)))))
                         x-of rows))
         start (into {} (mapcat (fn [r] (map vector r (spread (vec (repeat (count r) 0)) (mapv #(:w (size %)) r) gap))) rows))
-        x-of (nth (iterate #(place %) start) 4)
+        settled (nth (iterate #(place %) start) 4)
+        ;; Long edges run straight: each placeholder aims for the line between its edge's ends,
+        ;; then each row is spread again so nothing overlaps.
+        straight (into {} (for [{:keys [from to path]} routed
+                                :let [vias (butlast (rest path)) steps (inc (count vias))]
+                                [i id] (map-indexed vector vias)]
+                            [id (+ (get settled from) (* (/ (inc i) steps) (- (get settled to) (get settled from))))]))
+        x-of (reduce (fn [x-of r]
+                       (merge x-of (zipmap r (spread (mapv #(get straight % (get x-of %)) r) (mapv #(:w (size %)) r) gap))))
+                     settled rows)
         left (apply min (map (fn [[id x]] (- x (/ (:w (size id)) 2))) x-of))
         right (apply max (map (fn [[id x]] (+ x (/ (:w (size id)) 2))) x-of))
         at (fn [id] {:x (- (get x-of id) left) :y (nth ys (get all-layer id))})]
@@ -130,11 +140,17 @@
      :height (+ (last ys) (/ (last row-height) 2))}))
 
 (defn curve
-  "An SVG path through points, smoothed: each bend becomes a curve that leaves and arrives
-  vertically, as dot's splines do."
+  "An SVG path through points, as one smooth curve (Catmull-Rom, as cubic Béziers) that leaves its
+  source and reaches its target vertically, as dot's splines do."
   [points]
-  (let [[p & more] points]
-    (str "M" (:x p) " " (:y p)
-         (apply str (map (fn [a b] (let [my (/ (+ (:y a) (:y b)) 2)]
-                                     (str " C" (:x a) " " my " " (:x b) " " my " " (:x b) " " (:y b))))
-                         points more)))))
+  (let [ps (vec points)
+        n (count ps)
+        tangent (fn [i] (if (or (zero? i) (= i (dec n)))
+                          {:x 0 :y (/ (- (:y (nth ps (min (dec n) (inc i)))) (:y (nth ps (max 0 (dec i))))) 2)}
+                          {:x (/ (- (:x (nth ps (inc i))) (:x (nth ps (dec i)))) 2)
+                           :y (/ (- (:y (nth ps (inc i))) (:y (nth ps (dec i)))) 2)}))]
+    (str "M" (:x (first ps)) " " (:y (first ps))
+         (apply str (for [i (range (dec n))
+                          :let [a (nth ps i) b (nth ps (inc i)) ta (tangent i) tb (tangent (inc i))]]
+                      (str " C" (+ (:x a) (/ (:x ta) 3)) " " (+ (:y a) (/ (:y ta) 3)) " "
+                           (- (:x b) (/ (:x tb) 3)) " " (- (:y b) (/ (:y tb) 3)) " " (:x b) " " (:y b)))))))

@@ -25,7 +25,9 @@
   elsewhere in the project appear as stubs, so each group lays out on its own."
   [{:keys [nodes edges] :as m} group]
   (let [inside (set (map :key group))
-        touching (filter (fn [[a b]] (or (contains? inside a) (contains? inside b))) edges)
+        touching (filter (fn [[a b]] (and (or (contains? inside a) (contains? inside b))
+                                          (contains? nodes a) (contains? nodes b)))
+                         edges)
         keys (distinct (concat (map :key group) (flatten touching)))
         {placed :nodes routes :edges width :width height :height}
         (layout/layout (into {} (map (fn [k] [k {:w card-w :h card-h}]) keys)) (vec touching) {})]
