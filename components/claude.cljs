@@ -1,0 +1,170 @@
+;; Claude Code: its sessions, read from the transcripts in ~/.claude/projects, which tickets each
+;; one is about, and starting new ones in Ghostty when a page asks.
+(ns claude)
+
+(defn- grab [re line] (second (re-find re line)))
+
+(defn- ticket-keys
+  "Ticket keys a text mentions, like ABC-2802, in upper case."
+  [re text]
+  (vec (distinct (map #(.toUpperCase (second %)) (re-seq re (or text ""))))))
+
+(defn- scan
+  "What a transcript says about its session. The branch it spent most lines on is its branch."
+  [id text]
+  (let [acc (reduce (fn [acc line]
+                      (let [b (when (.includes line "\"gitBranch\":\"") (grab #"\"gitBranch\":\"([^\"]+)\"" line))
+                            t (grab #"\"timestamp\":\"([^\"]+)\"" line)]
+                        (cond-> acc
+                          b (update-in [:branches b] (fnil inc 0))
+                          (and t (nil? (:start acc))) (assoc :start t)
+                          t (assoc :end t)
+                          (.startsWith line "{\"type\":\"ai-title\"") (assoc :title (:aiTitle (js/JSON.parse line)))
+                          (.startsWith line "{\"type\":\"custom-title\"") (assoc :name (:customTitle (js/JSON.parse line)))
+                          (and (nil? (:cwd acc)) (.includes line "\"cwd\":\"")) (assoc :cwd (grab #"\"cwd\":\"([^\"]+)\"" line)))))
+                    {:branches {}}
+                    (.split text "\n"))
+        branch (some->> (:branches acc) seq (apply max-key second) first)]
+    (when (:cwd acc)
+      (keep (fn [[a v]] (when (some? v) {:e id :a a :v v}))
+            {"session/branch" branch
+             "session/branch-keys" (ticket-keys #"(?:^|[/_-])([A-Za-z][A-Za-z0-9]+-\d+)(?=[/_-]|$)" branch)
+             "session/mentions" (ticket-keys #"\b([A-Z][A-Z0-9]+-\d+)\b" (str (:title acc) " " (:name acc)))
+             "session/start" (:start acc)
+             "session/end" (:end acc)
+             "session/title" (or (:title acc) (:name acc))
+             "session/cwd" (:cwd acc)}))))
+
+(def ^:private scanned (atom {}))
+
+(defn- ^:async sessions [days]
+  (let [fs (js-await (js/import "node:fs"))
+        path (js-await (js/import "node:path"))
+        os (js-await (js/import "node:os"))
+        root (.join path (.homedir os) ".claude" "projects")
+        since (- (js/Date.now) (* days 86400000))]
+    (vec (mapcat (fn [file]
+                   (let [full (.join path root file)
+                         st (.statSync fs full)
+                         stamp (str (.-size st) ":" (.-mtimeMs st))
+                         cached (get @scanned full)]
+                     (cond (< (.-mtimeMs st) since) []
+                           (= stamp (:stamp cached)) (:facts cached)
+                           :else (let [facts (vec (scan (.basename path file ".jsonl") (.readFileSync fs full "utf8")))]
+                                   (swap! scanned assoc full {:stamp stamp :facts facts})
+                                   facts))))
+                 (filter #(.endsWith % ".jsonl")
+                         (when (.existsSync fs root) (.readdirSync fs root #js {:recursive true})))))))
+
+;; Starting sessions
+
+(defn sh-quote [s] (str "'" (.replaceAll (str s) "'" "'\\''") "'"))
+
+(def ^:private ghostty-applescript
+  ["on run argv" "tell application \"Ghostty\"" "set cfg to new surface configuration"
+   "set initial working directory of cfg to item 1 of argv" "set command of cfg to item 2 of argv"
+   "new window with configuration cfg" "activate" "end tell" "end run"])
+
+(defn terminal-argv
+  "Opens argv in dir in a new window of the running Ghostty: through AppleScript on macOS, the
+  single-instance app elsewhere. A login shell, so PATH matches a terminal's; the cd happens
+  inside it because shell profiles may change directory on startup."
+  [mac? shell dir argv]
+  (let [inner (into [shell "-lic" "cd \"$1\" || exit 1; shift; exec \"$@\"" "sh" dir] argv)]
+    (if mac?
+      (into (into ["osascript"] (mapcat (fn [l] ["-e" l]) ghostty-applescript))
+            [dir (.join (vec (map sh-quote inner)) " ")])
+      (into ["ghostty" (str "--working-directory=" dir) "-e"] inner))))
+
+(defn- start-prompt [{:keys [key title url description branch]} philosophy-file]
+  (str "Work on Linear issue " key ": " title "\n" url "\n\n"
+       (when (seq description) (str description "\n\n"))
+       (when philosophy-file (str "Before starting, read " philosophy-file " and follow its design principles.\n"))
+       "Use the git branch `" branch "`: switch to it if it exists, otherwise create it from the up-to-date default branch. "
+       "Check for uncommitted changes first and ask me before touching them."))
+
+(def ^:private pr-commands {"review" "/simpler-review" "explain" "/grok"})
+
+(defn- ^:async repo-dir
+  "Where a ticket's code is checked out: its PR's repo under the code directory, else where its
+  last session ran, else the code directory's checkout of the project's most used repo."
+  [ctx k pr-repo]
+  (let [fs (js-await (js/import "node:fs"))
+        {:keys [repos]} (:config ctx)
+        code-dir (or (get-in ctx [:config :code-dir]) (str (.-HOME js/process.env) "/code"))
+        dir-of (fn [repo] (when repo
+                            (or (get repos repo)
+                                (first (filter #(.existsSync fs %)
+                                               [(str code-dir "/" repo) (str code-dir "/" (second (.split repo "/")))])))))
+        last-cwd (last (map second (sort-by first ((:q ctx) ["?end" "?cwd"]
+                                                   [(list 'ticket-session k "?s") ["?s" "session/end" "?end"] ["?s" "session/cwd" "?cwd"]]))))
+        common (first (last (sort-by second (frequencies (map first ((:q ctx) ["?r"] '[[?u :pr/repo ?r]]))))))]
+    (or (dir-of pr-repo) last-cwd (dir-of common))))
+
+(defn- ^:async plan
+  "What to run for a request, or {:error ...}. Only uses facts the server already has, so nothing
+  from the page reaches the command line except by lookup."
+  [ctx r]
+  (let [{:keys [current q config]} ctx
+        verb (current r "request/verb")
+        k (current r "request/ticket")
+        [pr-url _ pr-repo] (first (sort-by second (q ["?u" "?rank" "?repo"]
+                                                    [[k "ticket/links" "?u"] ["?u" "pr/state" "?state"]
+                                                     [(list 'pr-rank "?state") "?rank"] ["?u" "pr/repo" "?repo"]])))
+        fresh (fn [dir label argv]
+                (let [id (str (js/crypto.randomUUID))]
+                  {:dir dir :session id :argv (into ["claude" "--session-id" id "--name" (str k " " label)] argv)}))]
+    (if (= verb "claude")
+      (if-let [dir (js-await (repo-dir ctx nil nil))] {:dir dir :argv ["claude"]} {:error "No local checkout found"})
+      (let [dir (js-await (repo-dir ctx k pr-repo))]
+        (cond
+          (= verb "resume") (let [s (current r "request/session")
+                                  cwd (current s "session/cwd")]
+                              (if cwd {:dir cwd :argv ["claude" "--resume" s]} {:error "Unknown session"}))
+          (nil? dir) {:error (str "No local checkout found for " k)}
+          (= verb "start") (if-let [branch (current k "ticket/branch")]
+                             (fresh dir "work" [(start-prompt {:key k :title (current k "ticket/title") :url (current k "ticket/url")
+                                                               :description (current k "ticket/description") :branch branch}
+                                                              (:philosophy-file config))])
+                             {:error "Only Linear issues can be started"})
+          (get pr-commands verb) (if pr-url
+                                   (fresh dir verb [(str (get pr-commands verb) " " pr-url)])
+                                   {:error (str "No PR to " verb)})
+          :else {:error "Unknown action"})))))
+
+(defn- ^:async run! [argv]
+  (let [{:keys [execFile]} (js-await (js/import "node:child_process"))]
+    (js-await (js/Promise. (fn [ok] (execFile (first argv) (vec (rest argv)) (fn [err _ stderr] (ok (when err (.trim (str stderr (.-message err))))))))))))
+
+(def component
+  {:name "claude"
+   :schema (merge (into {} (map (fn [a] [a {:audience :user}])
+                                ["session/branch" "session/start" "session/end" "session/title" "session/cwd"
+                                 "request/verb" "request/ticket" "request/session" "request/outcome" "request/at"]))
+                  {"session/branch-keys" {:audience :user :many true}
+                   "session/mentions" {:audience :user :many true}})
+   :fns {"pr-rank" (fn [state] (get {"open" 0 "draft" 0 "merged" 1} state 2))}
+   :rules '[;; A session is about a ticket when it was started for it, or ran mostly on its branch or
+            ;; its PR's, or a branch naming it, unless its title names other tickets and not this one.
+            [(ticket-session ?k ?s) [?r :request/ticket ?k] [?r :request/session ?s] [?s :session/end _]]
+            [(ticket-session ?k ?s) [?s :session/branch-keys ?k] (not (about-another ?s ?k))]
+            [(ticket-session ?k ?s) [?k :ticket/branch ?b] [?s :session/branch ?b] (not (about-another ?s ?k))]
+            [(ticket-session ?k ?s) [?k :ticket/links ?u] [?u :pr/head ?b] [?s :session/branch ?b] (not (about-another ?s ?k))]
+            [(about-another ?s ?k) [?s :session/mentions ?m] [?k :ticket/title _] [(not= ?m ?k)] (not [?s :session/mentions ?k])]
+            [(session-row ?k ?s ?end ?title) (ticket-session ?k ?s) [?s :session/end ?end] [(get-else ?s :session/title "") ?title]]
+            [(request-waiting ?r) [?r :request/verb _] (not [?r :request/outcome _])]
+            [(request-outcome ?r ?outcome) [?r :request/outcome ?outcome]]]
+   :server
+   {:sources
+    [{:name "claude-sessions" :every 15
+      :poll ^:async (fn [ctx] {:scope "sessions" :facts (js-await (sessions (get-in ctx [:config :session-days] 60)))})}]
+    :observers
+    [{:watch "request-waiting"
+      :added ^:async (fn [[r] ctx]
+               (let [p (js-await (plan ctx r))
+                     shell (or (.-SHELL js/process.env) "/bin/sh")
+                     error (or (:error p)
+                               (js-await (run! (terminal-argv (= "darwin" js/process.platform) shell (:dir p) (:argv p)))))]
+                 ((:record! ctx) (cond-> [{:e r :a "request/outcome" :v (if error (str "error: " error) "launched")}]
+                                   (and (not error) (:session p)) (conj {:e r :a "request/session" :v (:session p)}))
+                  "claude")))}]}})

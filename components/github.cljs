@@ -1,0 +1,74 @@
+;; GitHub, through the gh CLI: the state of PRs linked from tickets, and PRs waiting on your review.
+(ns github)
+
+(defn pr-url? [u] (boolean (and (string? u) (re-matches #"https://github\.com/[^/]+/[^/]+/pull/\d+" u))))
+
+(defn- pr-repo [u] (second (re-find #"https://github\.com/([^/]+/[^/]+)/pull/" u)))
+
+(def ^:private pr-fields
+  "url number title state isDraft createdAt mergedAt closedAt headRefName author { login } repository { nameWithOwner }
+   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }")
+
+(defn- query [urls]
+  (str "query { rr: search(query: \"is:pr is:open archived:false user-review-requested:@me\", type: ISSUE, first: 30) { nodes { ... on PullRequest { " pr-fields " } } }\n"
+       (.join (vec (map-indexed
+                    (fn [i [repo us]]
+                      (let [[owner name] (.split repo "/")]
+                        (str "r" i ": repository(owner: " (js/JSON.stringify owner) ", name: " (js/JSON.stringify name) ") { "
+                             (.join (vec (for [u us :let [n (re-find #"\d+$" u)]]
+                                           (str "p" n ": pullRequest(number: " n ") { " pr-fields " }")))
+                                    " ")
+                             " }")))
+                    (group-by pr-repo urls)))
+              "\n")
+       " }"))
+
+(defn- pr-facts [pr review?]
+  (let [u (:url pr)]
+    (keep (fn [[a v]] (when (some? v) {:e u :a a :v v}))
+          {"pr/number" (:number pr)
+           "pr/title" (:title pr)
+           "pr/state" (cond (:isDraft pr) "draft" (= "OPEN" (:state pr)) "open" (= "MERGED" (:state pr)) "merged" :else "closed")
+           "pr/checks" (case (get-in pr [:commits :nodes 0 :commit :statusCheckRollup :state])
+                         "SUCCESS" "pass" ("FAILURE" "ERROR") "fail" ("PENDING" "EXPECTED") "pending" nil)
+           "pr/created" (:createdAt pr)
+           "pr/merged" (:mergedAt pr)
+           "pr/closed" (:closedAt pr)
+           "pr/head" (:headRefName pr)
+           "pr/author" (get-in pr [:author :login])
+           "pr/repo" (get-in pr [:repository :nameWithOwner])
+           "pr/review-requested" review?})))
+
+(defn- ^:async gh [q]
+  (let [{:keys [execFile]} (js-await (js/import "node:child_process"))]
+    (js-await (js/Promise.
+               (fn [ok fail]
+                 (execFile "gh" #js ["api" "graphql" "-f" (str "query=" q)] #js {:maxBuffer 20000000}
+                           (fn [err out stderr]
+                             (let [data (when (seq out) (:data (js/JSON.parse out)))]
+                               (if (and err (nil? data))
+                                 (fail (js/Error. (str "gh: " (.trim (str stderr out)))))
+                                 (ok data))))))))))
+
+(def component
+  {:name "github"
+   :schema (merge (into {} (map (fn [a] [a {:audience :user}])
+                                ["pr/number" "pr/title" "pr/state" "pr/checks" "pr/created" "pr/merged" "pr/closed"
+                                 "pr/head" "pr/author" "pr/repo" "pr/review-requested"]))
+                  {"github/review-requests" {:audience :user :many true}})
+   :fns {"pr-url?" pr-url?}
+   :rules '[[(linked-pr ?k ?u) [?k :ticket/links ?u] [(pr-url? ?u)]]
+            [(ticket-pr ?k ?u ?number ?state) (linked-pr ?k ?u) [?u :pr/number ?number] [?u :pr/state ?state]]
+            [(review-request ?u) [github :github/review-requests ?u]]]
+   :server
+   {:sources
+    [{:name "github" :every 60 :watch "linked-pr"
+      :poll ^:async (fn [ctx]
+              (let [urls (vec (distinct (map second ((:q ctx) ["?k" "?u"] '[(linked-pr ?k ?u)]))))
+                    data (js-await (gh (query urls)))
+                    requested (keep #(when (:url %) %) (get-in data [:rr :nodes]))
+                    linked (for [[k repo] data :when (not= k "rr") [_ pr] repo :when pr] pr)]
+                {:scope "github"
+                 :facts (concat (mapcat #(pr-facts % true) requested)
+                                (mapcat #(pr-facts % false) (remove (set (map :url requested)) linked))
+                                [{:e "github" :a "github/review-requests" :v (vec (map :url requested))}])}))}]}})

@@ -18,7 +18,7 @@
 ;; the system records only what changed, and that what it saw before in that scope and no longer
 ;; sees has gone.
 ;; An observer is {:watch "rule", :added (fn [tuple ctx])}: called for each tuple that appears.
-;; A view is {:slot "main", :watch "rule", :render (fn [tuples ctx] hiccup)}.
+;; A view is {:slot "main", :watch "rule" or ["rule" ...], :render (fn [tuples ctx] hiccup)}.
 (ns system
   (:require ["./datalog.mjs" :as d]))
 

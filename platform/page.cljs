@@ -11,12 +11,25 @@
                             :body (js/JSON.stringify {:token token :facts facts})})))
 
 (defn- mount!
-  "A view: an element in its slot, redrawn whenever its rule's tuples change."
+  "A view: an element in its slot, redrawn at most once a frame whenever the tuples of a rule it
+  watches change. A view watching one rule is given its tuples; one watching several, a map of
+  rule to tuples."
   [db ctx {:keys [name slot watch render]}]
-  (let [el (js/document.createElement "div")]
+  (let [el (js/document.createElement "div")
+        ;; Rules from components that are not loaded are left out.
+        rules (filter #(d/defined? db %) (if (string? watch) [watch] watch))
+        latest (atom {})
+        pending (atom false)
+        draw (fn [] (reset! pending false)
+               (html/render! el (render (if (string? watch) (get @latest watch) @latest) ctx)))]
     (set! (.-className el) (str "view view-" name))
     (.append (js/document.getElementById (str "slot-" (or slot "main"))) el)
-    (d/observe! db watch (fn [tuples] (html/render! el (render tuples ctx))))))
+    (doseq [r rules]
+      (d/observe! db r (fn [tuples]
+                         (swap! latest assoc r tuples)
+                         (when (and (= (count @latest) (count rules)) (not @pending))
+                           (reset! pending true)
+                           (js/requestAnimationFrame draw)))))))
 
 (defn ^:async start [{:keys [token components]}]
   (let [modules (js-await (js/Promise.all (map #(js/import (str "/build/" % ".mjs")) components)))

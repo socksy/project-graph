@@ -7,7 +7,8 @@
 ;;     [(ticket-done ?t) [?t :ticket/pr ?p] [?p :pr/state :merged]]]
 ;;
 ;; Body clauses are patterns [?e :attr ?v] (the attribute is always a constant), rule calls
-;; (name ?x ...), (not clause ...), predicates [(f ?x ...)] and bindings [(f ?x ...) ?out].
+;; (name ?x ...), (not clause ...), predicates [(f ?x ...)] and bindings [(f ?x ...) ?out]. The binding
+;; [(get-else ?e :attr default) ?v] reads an attribute that may be missing.
 ;; Several rules with one name are alternatives. Rules may recurse. A not may not reach back into
 ;; its rule's own recursion, and the variables it shares with its rule must be bound before it.
 ;;
@@ -95,7 +96,11 @@
 (defn- reads
   "The attributes a rule body reads, and the rules it calls, each with whether it is negated."
   [body]
-  {:attrs (keep #(when (= :pattern (clause-kind %)) (second %)) body)
+  {:attrs (keep #(case (clause-kind %)
+                   :pattern (second %)
+                   :bind (when (= "get-else" (first (first %))) (nth (first %) 2))
+                   nil)
+                body)
    :calls (keep #(case (clause-kind %) :call [(first %) false] :absent [(second %) true] nil) body)})
 
 (defn- reachable [graph from]
@@ -189,9 +194,13 @@
               (if (.has (:keys (.get (:cache db) (second c))) (vkey tuple)) [] [b]))
     :pred (let [[f & args] (first c)]
             (if (apply (function db f) (map #(resolve-term b %) args)) [b] []))
-    :bind (let [[f & args] (first c)]
-            (if-let [b* (match b (second c) (apply (function db f) (map #(resolve-term b %) args)))]
-              [b*] []))))
+    :bind (let [[f & args] (first c)
+                v (if (= "get-else" f)
+                    (let [[e a default] args
+                          cur (current db (resolve-term b e) a)]
+                      (if (nil? cur) default cur))
+                    (apply (function db f) (map #(resolve-term b %) args)))]
+            (if-let [b* (match b (second c) v)] [b*] []))))
 
 (defn- solve
   "Every binding of variables that satisfies all the clauses. Every rule they call is worked out."
@@ -271,6 +280,8 @@
       (when (and (some #(contains? needed %) group)
                  (some #(not (.has cache %)) group))
         (solve-group! db group)))))
+
+(defn defined? [db n] (contains? (:rules (:program db)) n))
 
 (defn relation
   "The tuples of a rule, worked out once and kept until a fact it reads changes."

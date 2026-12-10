@@ -85,6 +85,15 @@
      (same (:tuples (d/relation x "even")) [["0"] ["2"]])
      (same (:tuples (d/relation x "odd")) [["1"] ["3"]])))
 
+(check "get-else reads an attribute that may be missing, and still counts as read"
+  #(let [x (d/create {:rules '[[(owner ?t ?o) [?t :ticket/state _] [(get-else ?t :ticket/assignee "nobody") ?o]]]})
+         seen (atom [])]
+     (d/transact! x (facts ["T1" "ticket/state" "todo"]))
+     (d/observe! x "owner" (fn [ts] (swap! seen conj ts)))
+     (d/transact! x (facts ["T1" "ticket/assignee" "ben"]))
+     (same (last @seen) [["T1" "ben"]])
+     (assert/equal (count @seen) 2)))
+
 (check "observers run only when what they read changes"
   #(let [x (db) ring (atom []) done (atom [])]
      (d/observe! x "ring-items" (fn [ts] (swap! ring conj ts)))

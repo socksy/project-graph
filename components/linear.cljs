@@ -1,4 +1,5 @@
-;; Linear: your projects, and the issues, milestones and blockers of the projects being viewed.
+;; Linear, as a source of tickets: your projects, and the issues, milestones and blockers of the
+;; projects being viewed, written in the shape tickets.cljs describes.
 (ns linear)
 
 (def ^:private projects-query
@@ -34,6 +35,15 @@
 (defn- facts [e attrs]
   (keep (fn [[a v]] (when (some? v) {:e e :a a :v v})) attrs))
 
+(defn- status
+  "Linear's state, as the board's status."
+  [{:keys [type name]}]
+  (case type
+    "completed" "done"
+    "canceled" "canceled"
+    "started" (if (.includes (.toLowerCase (or name "")) "review") "review" "progress")
+    "todo"))
+
 (defn- issue-facts
   "What every issue says about itself, whichever project it was seen from."
   [i]
@@ -41,7 +51,7 @@
          {"ticket/title" (:title i)
           "ticket/url" (:url i)
           "ticket/branch" (:branchName i)
-          "ticket/state" (get-in i [:state :type])
+          "ticket/status" (status (:state i))
           "ticket/state-name" (get-in i [:state :name])
           "ticket/assignee" (get-in i [:assignee :displayName])
           "ticket/mine" (boolean (get-in i [:assignee :isMe]))
@@ -58,14 +68,14 @@
                                            (get-in i [:inverseRelations :nodes]))))
                      (group-by #(:identifier (first %))))]
     (concat
-     (facts (:id project) {"project/name" (:name project) "project/url" (:url project)
+     (facts (:id project) {"project/name" (:name project) "project/url" (:url project) "project/source" "linear"
                            "project/started" (:startedAt project) "project/target" (:targetDate project)})
      (mapcat (fn [m] (facts (:id m) {"milestone/name" (:name m) "milestone/project" (:id project)
                                      "milestone/order" (:sortOrder m) "milestone/target" (:targetDate m)}))
              milestones)
      (mapcat (fn [i] (concat (issue-facts i)
                              (facts (:identifier i)
-                                    {"ticket/id" (:id i)
+                                    {"ticket/source-id" (:id i)
                                      "ticket/description" (:description i)
                                      "ticket/milestone" (get-in i [:projectMilestone :id])
                                      "ticket/parent" (get-in i [:parent :identifier])
@@ -88,29 +98,8 @@
         (recur endCursor issues)
         {:project p :milestones (get-in p [:projectMilestones :nodes]) :issues issues}))))
 
-(defn- viewed-projects [ctx]
-  (map first ((:q ctx) ["?p"] '[(viewed-project ?p)])))
-
 (def component
   {:name "linear"
-   :schema (merge (into {} (map (fn [a] [a {:audience :user}])
-                                ["project/name" "project/state" "project/url" "project/started" "project/target"
-                                 "milestone/name" "milestone/project" "milestone/order"
-                                 "milestone/target" "ticket/title" "ticket/url" "ticket/branch" "ticket/state"
-                                 "ticket/state-name" "ticket/assignee" "ticket/mine" "ticket/project" "ticket/id"
-                                 "ticket/description" "ticket/milestone" "ticket/parent" "ticket/created"
-                                 "ticket/updated" "ticket/completed" "view/project" "source/error"
-                                 "linear/default-project"]))
-                  {"linear/my-projects" {:audience :user :many true}
-                   "ticket/blocks" {:audience :user :many true}
-                   "ticket/links" {:audience :user :many true}})
-   :rules '[[(my-project ?p ?name) [linear :linear/my-projects ?p] [?p :project/name ?name]]
-            ;; The project chosen in the page, or else your first started one
-            [(viewed-project ?p) [view :view/project ?p]]
-            [(viewed-project ?p) (not [view :view/project _]) [linear :linear/default-project ?p]]
-            [(project-ticket ?k ?title ?state) (viewed-project ?p) [?k :ticket/project ?p]
-             [?k :ticket/title ?title] [?k :ticket/state ?state]]
-            [(source-error ?s ?message) [?s :source/error ?message]]]
    :server
    {:sources
     [{:name "linear-projects" :every 300
@@ -118,30 +107,18 @@
               (let [ps (->> (get-in (js-await (graphql ctx projects-query {})) [:viewer :assignedIssues :nodes])
                             (map :project)
                             (remove #(= "canceled" (:state %)))
-                            (distinct)
+                            (group-by :id)
+                            (vals)
+                            (map first)
                             (sort-by :name)
                             (sort-by #(if (= "started" (:state %)) 0 1)))]
                 {:scope "projects"
-                 :facts (concat (mapcat (fn [p] (facts (:id p) {"project/name" (:name p) "project/state" (:state p)})) ps)
-                                [{:e "linear" :a "linear/my-projects" :v (vec (distinct (map :id ps)))}
-                                 {:e "linear" :a "linear/default-project" :v (:id (first ps))}])}))}
+                 :facts (mapcat (fn [i p] (facts (:id p) {"project/name" (:name p) "project/source" "linear"
+                                                          "project/mine" true "project/rank" i}))
+                                (range) ps)}))}
      {:name "linear-issues" :every 60 :watch "viewed-project"
       :poll ^:async (fn [ctx]
-              (let [ids (viewed-projects ctx)
+              (let [ids (map first ((:q ctx) ["?p"] '[(viewed-project ?p) [?p :project/source "linear"]]))
                     results (js-await (js/Promise.all (map #(project! ctx %) ids)))]
                 {:scope (str "issues:" (.join (vec (sort ids)) ","))
-                 :facts (mapcat project-facts results)}))}]}
-   :page
-   {:views
-    [{:name "projects" :slot "header" :watch "my-project"
-      :render (fn [tuples ctx]
-                (let [viewed (first (first ((:q ctx) ["?p"] '[(viewed-project ?p)])))]
-                  [:select {:aria-label "Project"
-                            :on-change (fn [e] ((:record! ctx) [{:e "view" :a "view/project" :v (.-value (.-target e))}]))}
-                   (for [[p n] tuples] [:option {:value p :selected (= p viewed)} n])]))}
-     {:name "tickets" :watch "project-ticket"
-      :render (fn [tuples _]
-                [:ul (for [[k title state] (sort-by first tuples)] [:li [:b k] " " title " · " state])])}
-     {:name "errors" :slot "header" :watch "source-error"
-      :render (fn [tuples _] (for [[s m] tuples] [:p {:class "warn"} (str s ": " m)]))}]}
-   :css "body{font:14px/1.4 Inter,system-ui,sans-serif;margin:24px}"})
+                 :facts (mapcat project-facts results)}))}]}})
