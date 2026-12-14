@@ -115,7 +115,7 @@
                                                [(str code-dir "/" repo) (str code-dir "/" (second (.split repo "/")))])))))
         last-cwd (last (map second (sort-by first ((:q ctx) ["?end" "?cwd"]
                                                    [(list 'ticket-session k "?s") ["?s" "session/end" "?end"] ["?s" "session/cwd" "?cwd"]]))))
-        common (first (last (sort-by second (frequencies (map first ((:q ctx) ["?r"] '[[?u :pr/repo ?r]]))))))]
+        common (t/most-used-repo (:q ctx))]
     (or (dir-of pr-repo) last-cwd (dir-of common))))
 
 (defn- ^:async plan

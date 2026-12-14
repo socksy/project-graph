@@ -60,6 +60,10 @@
   one, and the newest of those."
   [prs] (first (sort-by #(- (get pr-rank (:state %) 2) (/ (:number %) 1e7)) prs)))
 
+(defn most-used-repo
+  "The repo with the most PRs, given the system's query function."
+  [q] (first (last (sort-by second (frequencies (map second (q ["?u" "?r"] '[[?u :pr/repo ?r]])))))))
+
 (def ^:private day-ms 86400000)
 
 (defn- mismatch [{:keys [kind state pr]}]

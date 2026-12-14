@@ -1,6 +1,7 @@
 (ns tickets-test
   (:require ["node:assert/strict" :as assert]
-            ["./tickets.mjs" :as t]))
+            ["./tickets.mjs" :as t]
+            ["./datalog.mjs" :as d]))
 
 (def failures (atom 0))
 
@@ -66,5 +67,11 @@
                      "block-edge" [["T-1" "T-2"] ["T-3" "T-4"]]}
                     0)]
      (assert/deepEqual (:edges m) [["T-3" "T-4"]])))
+
+(check "the most used repo is the one with the most PRs"
+  #(let [x (d/create {})]
+     (d/transact! x (mapv (fn [[e v]] {:e e :a "pr/repo" :v v})
+                          [["P1" "org/monorepo"] ["P2" "org/monorepo"] ["P3" "org/monorepo"] ["P4" "org/infrastructure"]]))
+     (assert/equal (t/most-used-repo (fn [find clauses] (d/q x find clauses))) "org/monorepo")))
 
 (when (pos? @failures) (js/process.exit 1))
