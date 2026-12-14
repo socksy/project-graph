@@ -55,17 +55,17 @@
     (+ 22 17 (* 17 (min 2 (lines (:title n) 28))) (* 14.5 (+ (lines sub 32) (lines blocked 32))))))
 
 (defn card
-  "A ticket as a card. Every card has the ticket's key, so menus and keys find it."
-  ([m n] (card m n {}))
-  ([m n {:keys [with-state? stub? h] :as opts}]
-   (let [{:keys [sub blocked]} (smalls m n opts)]
-     [:button {:class (str "card " (t/classes n) (when stub? " stub")) :data-key (:key n)
-               :style (when h (str "height:" h "px"))
-               :title (str (:title n) (when-let [why (:why n)] (str "\nWork on next: " why)))}
-      [:span {:class "top"} (kind-icon n) [:b (t/heading n) (when with-state? (str " · " (.toLowerCase (get t/state-names (:state n) ""))))] (flags n)]
-      [:span {:class "title"} (:title n)]
-      (when sub [:small sub])
-      (when blocked [:small {:class "blocked"} blocked])])))
+  "A ticket as a card. Every card has the ticket's key, so menus and keys find it, and an id of its own
+  from the section it is drawn in, as one ticket can be drawn more than once."
+  [m n {:keys [with-state? stub? h section] :as opts}]
+  (let [{:keys [sub blocked]} (smalls m n opts)]
+    [:button {:class (str "card " (t/classes n) (when stub? " stub")) :data-key (:key n) :data-focus-id (str section "/" (:key n))
+              :style (when h (str "height:" h "px"))
+              :title (str (:title n) (when-let [why (:why n)] (str "\nWork on next: " why)))}
+     [:span {:class "top"} (kind-icon n) [:b (t/heading n) (when with-state? (str " · " (.toLowerCase (get t/state-names (:state n) ""))))] (flags n)]
+     [:span {:class "title"} (:title n)]
+     (when sub [:small sub])
+     (when blocked [:small {:class "blocked"} blocked])]))
 
 (defn- lane [m label tickets opts]
   [:div {:class "lane"} [:h3 label] [:div {:class "cards"} (for [n tickets] (card m n opts))]])
@@ -73,13 +73,13 @@
 (defn- graph
   "One group of tickets connected by blocking edges, laid out top to bottom. Blockers from
   elsewhere in the project appear as stubs, so each group lays out on its own."
-  [{:keys [nodes edges] :as m} group]
+  [{:keys [nodes edges] :as m} group section]
   (let [inside (set (map :key group))
         touching (filter (fn [[a b]] (and (or (contains? inside a) (contains? inside b))
                                           (contains? nodes a) (contains? nodes b)))
                          edges)
         keys (distinct (concat (map :key group) (flatten touching)))
-        opts (into {} (map (fn [k] [k {:stub? (not (contains? inside k)) :graph? true}]) keys))
+        opts (into {} (map (fn [k] [k {:stub? (not (contains? inside k)) :graph? true :section section}]) keys))
         heights (into {} (map (fn [k] [k (card-height m (get nodes k) (get opts k))]) keys))
         {placed :nodes routes :edges width :width height :height}
         (layout/layout (into {} (map (fn [k] [k {:w card-w :h (get heights k)}]) keys)) (vec touching) {})]
@@ -101,12 +101,12 @@
 
 (defn- tickets-html [ctx open m cluster tickets]
   (let [{:keys [linked loose]} (t/split-related m tickets)]
-    [(when (seq linked) [:div {:class "g"} (for [g (t/groups m linked)] (graph m g))])
+    [(when (seq linked) [:div {:class "g"} (map-indexed (fn [i g] (graph m g (str "ms:" cluster ":" i))) (t/groups m linked))])
      (for [[state ts] (t/lanes loose)]
        (if (= "done" state)
          (folds/fold ctx open {:id (str "done:" cluster) :class "lane" :summary (str "Done · " (count ts))}
-                     [:div {:class "cards"} (for [n ts] (card m n))])
-         (lane m (get t/state-names state) ts {})))]))
+                     [:div {:class "cards"} (for [n ts] (card m n {:section (str "ms:" cluster)}))])
+         (lane m (get t/state-names state) ts {:section (str "ms:" cluster)})))]))
 
 (defn- with-next
   "The model with the tickets to work on next marked :next?, and the reason each was picked as :why."
@@ -136,7 +136,7 @@
                       lanes (for [[label ts] [["Ready to work on" ready] ["Blocked" blocked]
                                               ["In review, waiting on others" in-review] ["Waiting on your review" reviews]]
                                   :when (seq ts)]
-                              (lane m label ts {:with-state? true}))]
+                              (lane m label ts {:with-state? true :section (str "mine:" label)}))]
                   [:section {:class "ms yours"} [:div {:class "head"} [:h2 "Mine"] card-key]
                    (if (seq lanes) lanes
                        [:p {:class "empty"} "Nothing assigned to you or waiting on your review in this project."])]))}

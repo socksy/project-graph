@@ -42,11 +42,13 @@
 
 (defn render!
   "Replaces el's content with the hiccup, keeping keyboard focus on the element with the same
-  data-key, if there was one."
+  data-focus-id, else the same data-key, if there was one."
   [el h]
-  (let [focused (some-> js/document.activeElement (.getAttribute "data-key"))
-        had-focus (.contains el js/document.activeElement)]
+  (let [active js/document.activeElement
+        had-focus (.contains el active)]
     (.replaceChildren el (node h))
-    (when (and had-focus focused)
-      (some-> (.querySelector el (str "[data-key=\"" (js/CSS.escape focused) "\"]"))
+    (when had-focus
+      (some-> (some (fn [attr] (when-let [v (.getAttribute active attr)]
+                                 (.querySelector el (str "[" attr "=\"" (js/CSS.escape v) "\"]"))))
+                    ["data-focus-id" "data-key"])
               (.focus #js {:preventScroll true})))))

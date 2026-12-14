@@ -7,7 +7,7 @@
   [ctx open {:keys [id class summary]} & body]
   (into [:details {:class class :data-fold id :open (contains? open id)
                    :on-toggle (fn [e] ((:record! ctx) [{:e id :a "fold/open" :v (.-open (.-currentTarget e))}]))}
-         [:summary {:data-key (str "fold:" id)} summary]]
+         [:summary {:data-focus-id (str "fold:" id)} summary]]
         body))
 
 (defn open-ids

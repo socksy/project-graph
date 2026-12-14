@@ -260,7 +260,10 @@
   [dir]
   (let [all (navigable) from (current)]
     (if-not from
-      (focus-ticket! (first all))
+      (let [{:keys [focus-id key]} (:last-selected @env)]
+        (focus-ticket! (or (some #(when (= (.getAttribute % "data-focus-id") focus-id) %) all)
+                           (some #(when (= (key-of %) key) %) all)
+                           (first all))))
       (let [[ax ay] (get axes dir)
             f (.getBoundingClientRect from) cx (+ (.-left f) (/ (.-width f) 2)) cy (+ (.-top f) (/ (.-height f) 2))
             cands (keep (fn [e] (when (not= e from)
@@ -539,7 +542,7 @@
   []
   (let [keyed (set (mapcat (fn [[leader menu]] (mapcat (fn [g] (if (:cmd g) [(:cmd g)] (map :cmd (:actions g)))) menu)) rings))]
     (concat
-     [["Keys" (concat (map (fn [[k c]] [k c]) bindings) [["Esc / C-g" "cancel"] ["⌫" "back a level in a ring"]])]
+     [["Keys" (concat (map (fn [[k c]] [k c]) bindings) [["Esc / C-g" "cancel, then deselect"] ["⌫" "back a level in a ring"]])]
       ["Click menu" (map (fn [s] [(:hotkey s) (:cmd s)]) slices)]]
      (for [[leader menu] rings]
        [leader (for [g menu :when (:cmd g)] [(:key g) (:cmd g)])])
@@ -686,7 +689,11 @@
       (do (.preventDefault e) (next-match! (if (.-shiftKey e) -1 1)))
       ;; Handled here, so a fullscreen app window doesn't also take Esc as "leave fullscreen".
       (or (= "Escape" (.-key e)) (and (.-ctrlKey e) (= "g" (.-key e))))
-      (do (.preventDefault e) (js/clearTimeout (:ring-timer @env)) (set! (.-hidden (el "whichkey")) true)
+      (do (.preventDefault e)
+          ;; Only once there is nothing else to cancel, so closing a menu keeps your place.
+          (when (and (= "idle" (:mode ui)) (.-hidden (el "peek")) (.-hidden (el "whichkey")) (= "" (.-value (el "find"))))
+            (some-> (current) (.blur)))
+          (js/clearTimeout (:ring-timer @env)) (set! (.-hidden (el "whichkey")) true)
           (set! (.-value (el "find")) "") (.remove (.-classList (el "find")) "none")
           (idle!) (echo []) (hide-peek!)
           (when (.matches js/document.activeElement "input,select") (.blur js/document.activeElement)))
@@ -761,7 +768,10 @@
     (.observe (js/MutationObserver. (fn [] (light! @state))) (js/document.getElementById "slot-main") #js {:childList true :subtree true})
     ;; The focused ticket carries a class, as WebKit doesn't always repaint :focus-visible.
     (js/document.addEventListener "focusin" (fn [e] (when (some-> (.-target e) (.matches ".card")) (.add (.-classList (.-target e)) "focused"))))
-    (js/document.addEventListener "focusout" (fn [e] (some-> (.-target e) .-classList (.remove "focused"))))
+    (js/document.addEventListener "focusout" (fn [e] (when (some-> (.-target e) (.matches ".card"))
+                                                       (.remove (.-classList (.-target e)) "focused")
+                                                       (swap! env assoc :last-selected {:focus-id (.getAttribute (.-target e) "data-focus-id")
+                                                                                        :key (key-of (.-target e))}))))
     (js/addEventListener "pointerdown" on-pointerdown true)
     (js/addEventListener "pointermove" on-pointermove)
     (js/addEventListener "pointerup" on-pointerup)
