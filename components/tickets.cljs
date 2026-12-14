@@ -87,8 +87,11 @@
                   :parent parent :created-at created :updated-at updated :completed-at completed :url url
                   :branch branch})
         keys (set (map :key issues))
-        ;; Only edges between tickets on the board: a canceled ticket blocks nothing.
-        edges (vec (filter (fn [[a b]] (and (contains? keys a) (contains? keys b))) (get rows "block-edge")))
+        done? (set (keep #(when (= "done" (:state %)) (:key %)) issues))
+        ;; Only edges between tickets on the board: a canceled ticket blocks nothing, and one done
+        ;; ticket having blocked another is history.
+        edges (vec (filter (fn [[a b]] (and (contains? keys a) (contains? keys b) (not (and (done? a) (done? b)))))
+                           (get rows "block-edge")))
         attached (set (map second (get rows "ticket-pr")))
         review-nodes (for [u rr :let [pr (get prs u)] :when (and pr (not (contains? attached u)))]
                        {:key (str (:repo pr) "#" (:number pr)) :kind "pr" :title (:title pr) :url u :state "review"
@@ -104,7 +107,7 @@
                           :sessions (vec (sort-by :end (map (fn [[_ s end title branch]] {:id s :end end :title title :branch branch})
                                                             (get sessions (:key n)))))
                           :parent (when (contains? keys (:parent n)) (:parent n))
-                          :recent? (boolean (and (:updated-at n) (> (js/Date.parse (:updated-at n)) (- now day-ms))))
+                          :stale? (boolean (and (:updated-at n) (not= "done" (:state n)) (< (js/Date.parse (:updated-at n)) (- now (* 7 day-ms)))))
                           :mismatch (mismatch n)
                           :todoist (get tasks (:key n))
                           :can-start (boolean (and (= "issue" (:kind n)) (:branch n))))))
@@ -140,6 +143,38 @@
      :blocked (vec (filter #(seq (:blocked-by %)) to-do))
      :in-review (vec (filter #(= "review" (:state %)) open))
      :reviews (vec (sort-by :key (filter #(get-in % [:pr :rr?]) (vals nodes))))}))
+
+(defn- under-way [{:keys [state pr]}]
+  (cond (= "draft" (:state pr)) "draft PR"
+        (and (= "progress" state) (not= "open" (:state pr))) "in progress, no PR yet"))
+
+(defn- downstream
+  "How many tickets wait on k, directly or further along the chain."
+  [edges k]
+  (loop [seen #{} todo #{k}]
+    (let [new (set (for [[a b] edges :when (and (contains? todo a) (not (contains? seen b)))] b))]
+      (if (empty? new) (count seen) (recur (into seen new) new)))))
+
+(defn next-up
+  "What to work on now, each with :why. Your tickets already under way (a draft PR, or in progress
+  without a PR), at most two, earliest milestone and lowest in their stack first. With
+  nothing under way, the ready ticket in the earliest milestone that has one: tickets in a blocking
+  chain before loose ones, the one that unblocks most first."
+  [{:keys [nodes clusters edges]}]
+  (let [order (into {} (map-indexed (fn [i c] [(:id c) i]) clusters))
+        ms (fn [n] (get order (:cluster n) 999))
+        num (fn [n] (js/parseInt (or (second (re-find #"-(\d+)$" (:key n))) 0)))
+        mine (filter #(and (:mine? %) (= "issue" (:kind %)) (not= "done" (:state %))) (vals nodes))
+        going (keep #(when-let [why (under-way %)] (assoc % :why why)) mine)
+        chained (set (flatten edges))]
+    (if (seq going)
+      (vec (take 2 (sort-by (juxt ms #(count (:blocked-by %)) num) going)))
+      (let [ready (filter #(and (= "todo" (:state %)) (empty? (:blocked-by %))) mine)]
+        (if-let [n (first (sort-by (juxt ms #(not (contains? chained (:key %))) #(- (downstream edges (:key %))) num) ready))]
+          (let [waiting (downstream edges (:key n))]
+            [(assoc n :why (str "next in " (or (:name (first (filter #(= (:id %) (:cluster n)) clusters))) "another project")
+                                (when (pos? waiting) (str " · unblocks " waiting))))])
+          [])))))
 
 (defn section-tickets [{:keys [nodes]} cluster]
   (vec (by-working-order (filter #(= cluster (:cluster %)) (vals nodes)))))
@@ -231,7 +266,7 @@
 (defn- pr-status [{:keys [kind pr]}]
   (str (when (= "issue" kind) (str "#" (:number pr) " "))
        (if (:rr? pr) "wants your review"
-           (str (:state pr) (when (and (= "fail" (:checks pr)) (contains? #{"open" "draft"} (:state pr))) ", CI failing")))))
+           (:state pr))))
 
 (defn subline
   "One line of facts about a ticket, or nil when there's nothing worth saying."
@@ -254,8 +289,8 @@
 
 (defn ownership [{:keys [mine? owner]}] (cond mine? "mine" owner "theirs" :else "unassigned"))
 
-(defn classes [{:keys [state pr recent?] :as n}]
-  (str "st-" state " " (ownership n) (when (:rr? pr) " rr") (when recent? " recent")))
+(defn classes [{:keys [state pr] :as n}]
+  (str "st-" state " " (ownership n) (when (:rr? pr) " rr") (when (:next? n) " next")))
 
 (def component
   {:name "tickets"

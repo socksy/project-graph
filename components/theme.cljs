@@ -72,13 +72,12 @@ header button{cursor:pointer}button:focus-visible,select:focus-visible{outline:3
 .lane h3,.lane summary{font:600 12px/1.2 system-ui,sans-serif;color:var(--sub);margin:0 0 6px}
 details.lane summary{cursor:pointer}
 
-.card{display:flex;flex-direction:column;gap:1px;text-align:center;font:13px/1.3 Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1.5px solid var(--edge);border-radius:10px;padding:8px 12px;cursor:pointer;touch-action:none;user-select:none}
+.card{display:flex;flex-direction:column;gap:1px;text-align:left;font:13px/1.3 Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1.5px solid var(--edge);border-radius:10px;padding:8px 12px;cursor:pointer;touch-action:none;user-select:none}
 .card b{color:var(--key)}
 .card{overflow:hidden}
-.card span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card .title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .card small{color:var(--sub);font-size:11px}
 .card small.blocked{color:var(--hot);font-weight:600}
-.recent b::before{content:\"● \";color:var(--review)}
 .card.unassigned{border-style:dashed}
 .card.rr small{color:var(--hot);font-weight:600}
 .card.focused{outline:3px solid var(--hot);outline-offset:2px}
@@ -143,8 +142,8 @@ details.lane summary{cursor:pointer}
 @keyframes rise{from{opacity:0;transform:translateY(6px)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .graph{position:relative;flex:none;margin-inline:auto}
-.graph svg{position:absolute;inset:0;overflow:visible;pointer-events:none}
+.graph > svg{position:absolute;inset:0;overflow:visible;pointer-events:none}
 .graph .edge{fill:none;stroke:var(--line);stroke-width:1.4}
 .graph .edge.open{stroke:var(--hot);stroke-width:2}
 .graph .edge.outside{stroke-dasharray:5 4}
-.graph .card.stub{opacity:.75;border-style:dotted;background:transparent}"})
+.graph .card.stub{--bg:transparent;--edge:var(--line);--key:var(--sub);--hot:var(--sub);color:var(--sub);border-style:solid}"})

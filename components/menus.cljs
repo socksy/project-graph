@@ -54,7 +54,7 @@
 (def bindings
   [["h" "move-left"] ["j" "move-down"] ["k" "move-up"] ["l" "move-right"] ["g" "open-go-ring"] ["G" "goto-last-ticket"]
    ["RET" "open-click-menu"] ["/" "search-tickets"] ["n" "search-next"] ["p" "search-previous"] ["N" "search-previous"]
-   ["SPC" "open-command-ring"] ["SPC SPC" "execute-command"] [":" "execute-command"] ["K" "toggle-description"]
+   ["SPC" "open-command-ring"] ["SPC SPC" "execute-command"] [":" "execute-command"] ["K" "toggle-description"] ["` `" "jump-back"]
    ["?" "describe-bindings"]])
 
 (defn- label [v t] (if (fn? v) (v t) v))
@@ -219,6 +219,30 @@
             below (and (not right) (< (- (.-left r) 12 w) 12))]
         (set! (.. peek -style -left) (str (+ (if below (max 12 (min (.-left r) (- js/innerWidth w 12))) x) js/scrollX) "px"))
         (set! (.. peek -style -top) (str (+ (if below (+ (.-bottom r) 8) (max 12 (min (.-top r) (- js/innerHeight h 12)))) js/scrollY) "px"))))))
+
+(defn- home-of
+  "For a ticket drawn in another milestone's graph, the ticket in its own milestone."
+  [card]
+  (when (.matches card ".stub")
+    (first (filter #(= (key-of %) (key-of card))
+                   (js/document.querySelectorAll "#slot-main .view-milestones .card:not(.stub)")))))
+
+(defn- jump! [card home]
+  (swap! env update :jumps (fnil conj []) {:card card :key (key-of card) :x js/scrollX :y js/scrollY})
+  (some-> (.closest home "details:not([open])") (.setAttribute "open" ""))
+  (.focus home #js {:preventScroll true})
+  (.scrollIntoView home #js {:block "center" :inline "nearest"}))
+
+(defn- jump-back!
+  "Back to where the last jump left from: the same scroll, and the same ticket selected."
+  []
+  (if-let [{:keys [card key x y]} (peek (:jumps @env))]
+    (do (swap! env update :jumps pop)
+        (some-> (if (.-isConnected card) card
+                    (first (filter #(and (= key (key-of %)) (.contains (.-classList %) "stub")) (cards))))
+                (.focus #js {:preventScroll true}))
+        (js/scrollTo x y))
+    (toast "No jump to go back from")))
 
 (defn- with-ticket [f] (if-let [c (current)] (f c) (toast "Pick a ticket first: hjkl to move, / to jump")))
 
@@ -542,11 +566,12 @@
    "move-down" {:run (fn [] (move! "j") nil)}
    "move-up" {:run (fn [] (move! "k") nil)}
    "move-right" {:run (fn [] (move! "l") nil)}
-   "open-click-menu" {:run (fn [] (with-ticket open-at!) nil)}
+   "jump-back" {:run (fn [] (jump-back!) nil)}
+   "open-click-menu" {:run (fn [] (with-ticket #(if-let [h (home-of %)] (jump! % h) (open-at! %))) nil)}
    "search-tickets" {:run (fn [] (.focus (el "find")) (.select (el "find")) nil)}
    "search-next" {:run (fn [] (next-match! 1) nil)}
    "search-previous" {:run (fn [] (next-match! -1) nil)}
-   "open-command-ring" {:run (fn [] (open-ring-here! "SPC") nil)}
+   "open-command-ring" {:run (fn [] (if-let [h (some-> (current) home-of)] (jump! (current) h) (open-ring-here! "SPC")) nil)}
    "open-go-ring" {:run (fn [] (open-ring-here! "g") nil)}
    "execute-command" {:run (fn [] (set! (.-value (el "palette-input")) "")
                              (let [c (current)] (show! {:mode "palette" :key (some-> c key-of) :el c :sel 0}))
@@ -596,9 +621,11 @@
                      :else (do (idle!) (some-> card (.focus #js {:preventScroll true})))))
       (when card
         (.preventDefault e)
-        ;; The clicked ticket becomes the keyboard's too, so hjkl, SPC and K carry on from it.
-        (.focus card #js {:preventScroll true})
-        (open-pie! (key-of card) (.-clientX e) (.-clientY e) {:x (.-pageX e) :y (.-pageY e)} card)))))
+        (if-let [h (home-of card)]
+          (jump! card h)
+          ;; Focus for the keyboard too.
+          (do (.focus card #js {:preventScroll true})
+              (open-pie! (key-of card) (.-clientX e) (.-clientY e) {:x (.-pageX e) :y (.-pageY e)} card)))))))
 
 (defn- on-pointermove [e]
   (let [ui @state]
@@ -691,6 +718,11 @@
       (= "ring" (:mode ui)) (when-not (or (.-metaKey e) (.-ctrlKey e) (.-altKey e)) (ring-key e))
       (or (not= "idle" (:mode ui)) (.-metaKey e) (.-ctrlKey e) (.-altKey e) (some-> (.-target e) (.matches "input,select"))) nil
       (and (> (count (.-key e)) 1) (not= "Enter" (.-key e))) nil
+      ;; Two backticks in a row jump back, as in vim.
+      (= "`" (.-key e)) (let [again (< (- (.-timeStamp e) (get @env :backtick (- js/Infinity))) 1000)]
+                          (.preventDefault e)
+                          (swap! env assoc :backtick (if again (- js/Infinity) (.-timeStamp e)))
+                          (if again (do (echo ["`" "`"] "jump-back" "done") (jump-back!)) (echo ["`"])))
       :else
       (do (set! (.-hidden (el "whichkey")) true)
           (when-let [[k c] (first (filter #(= (first %) (token e)) bindings))]
