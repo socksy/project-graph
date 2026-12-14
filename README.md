@@ -27,6 +27,8 @@ nix run . -- --open
 
 `nix run .` brings node, Squint and the `gh` CLI; `nix develop` gives a shell with them and the Rust tools for the app. You also need `gh auth login` done once, Ghostty for launching sessions, and Claude Code.
 
+`bb dev` (inside `nix develop`) serves from your checkout, and rebuilds and restarts the server whenever a `.cljs` file under `platform/`, `components/` or `mine/` changes. Open pages reload by themselves. The desktop app uses a server that's already running, so start `bb dev` first and the app shows the live one.
+
 `bb app` builds the desktop app with [Tauri](https://tauri.app) (`src-tauri/`). Opening it starts the server, unless one is already running, and quitting it stops it. Links open in your browser. On macOS the app lands in `src-tauri/target/release/bundle/macos/`.
 
 ## How it works

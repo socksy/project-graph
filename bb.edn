@@ -1,5 +1,7 @@
 {:tasks {serve {:doc "Compile and start the server (needs nix develop)"
                 :task (shell "bin/serve")}
+         dev {:doc "Serve from this checkout, rebuilding and restarting on every change; open pages reload (needs nix develop)"
+              :task (shell "node bin/dev.mjs")}
          test {:doc "Run the Squint tests (needs nix develop)"
                :task (shell "bin/test")}
          app {:doc "Build the desktop app, which runs the server while its window is open"
