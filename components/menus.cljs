@@ -33,7 +33,7 @@
               {:key "s" :cmd "agent-list-sessions" :name "sessions" :sub (fn [t] (if t (str (count (:sessions t))) ""))}
               {:key "v" :cmd "pr-review" :name "review" :sub "/simpler-review"}
               {:key "e" :cmd "pr-explain" :name "explain" :sub "/grok"}
-              {:key "a" :cmd "claude-in-repo" :name "claude" :sub "in the repo"}]}
+              {:key "a" :cmd "claude-in-repo" :name "claude" :sub (fn [t] (if t "chat" "in the repo"))}]}
    {:key "o" :name "open"
     :actions [{:key "o" :cmd "open-ticket" :name "open it" :sub (fn [t] (if t (if (= "issue" (:kind t)) "Linear" "GitHub") "project"))}
               {:key "l" :cmd "open-in-linear" :name "Linear" :sub linear-sub}

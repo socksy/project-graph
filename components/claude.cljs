@@ -100,6 +100,11 @@
        "Use the git branch `" branch "`: switch to it if it exists, otherwise create it from the up-to-date default branch. "
        "Check for uncommitted changes first and ask me before touching them."))
 
+(defn- chat-context [{:keys [key title url branch]} philosophy-file]
+  (str "This session is about " key ": " title "\n" url "\n"
+       (when branch (str "Its git branch is `" branch "`.\n"))
+       (when philosophy-file (str "Read " philosophy-file " before changing code, and follow its design principles.\n"))))
+
 (def ^:private pr-commands {"review" "/simpler-review" "explain" "/grok"})
 
 (defn- ^:async repo-dir
@@ -131,18 +136,19 @@
         fresh (fn [dir label argv]
                 (let [id (str (js/crypto.randomUUID))]
                   {:dir dir :session id :argv (into ["claude" "--session-id" id "--name" (str k " " label)] argv)}))]
-    (if (= verb "claude")
+    (if (and (= verb "claude") (nil? k))
       (if-let [dir (js-await (repo-dir ctx nil nil))] {:dir dir :argv ["claude"]} {:error "No local checkout found"})
-      (let [dir (js-await (repo-dir ctx k pr-repo))]
+      (let [dir (js-await (repo-dir ctx k pr-repo))
+            ticket {:key k :title (current k "ticket/title") :url (current k "ticket/url")
+                    :description (current k "ticket/description") :branch (current k "ticket/branch")}]
         (cond
           (= verb "resume") (let [s (current r "request/session")
                                   cwd (current s "session/cwd")]
                               (if cwd {:dir cwd :argv ["claude" "--resume" s]} {:error "Unknown session"}))
           (nil? dir) {:error (str "No local checkout found for " k)}
-          (= verb "start") (if-let [branch (current k "ticket/branch")]
-                             (fresh dir "work" [(start-prompt {:key k :title (current k "ticket/title") :url (current k "ticket/url")
-                                                               :description (current k "ticket/description") :branch branch}
-                                                              (:philosophy-file config))])
+          (= verb "claude") (fresh dir "chat" ["--append-system-prompt" (chat-context ticket (:philosophy-file config))])
+          (= verb "start") (if (:branch ticket)
+                             (fresh dir "work" [(start-prompt ticket (:philosophy-file config))])
                              {:error "Only tickets with a branch can be started"})
           (get pr-commands verb) (if pr-url
                                    (fresh dir verb [(str (get pr-commands verb) " " pr-url)])
@@ -166,7 +172,7 @@
                 :why (fn [t] (if (:pr t) (str "Its PR is already " (get-in t [:pr :state])) (str (:key t) " has no PR to review")))
                 :run (fn [t] [[:request "review" (:key t)]])}
    "pr-explain" {:when (fn [t] (:pr t)) :why (fn [t] (str (:key t) " has no PR to explain")) :run (fn [t] [[:request "explain" (:key t)]])}
-   "claude-in-repo" {:run (fn [_] [[:request "claude" nil]])}})
+   "claude-in-repo" {:run (fn [t] [[:request "claude" (:key t)]])}})
 
 (def component
   {:name "claude"
