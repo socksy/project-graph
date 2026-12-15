@@ -125,6 +125,8 @@
                                                               (subs pathname 7)))
         (and (= pathname "/facts") (= method "GET"))
         (do (.writeHead res 200 #js {"Content-Type" "text/event-stream" "Cache-Control" "no-cache"})
+            ;; Which server this is, so a page can tell a restart from a dropped connection.
+            (.write res (str "event: server\ndata: " token "\n\n"))
             (send! res (filter #(system/shared? sys (:a %)) (d/all-facts (:db sys))))
             (.add pages res)
             (.on req "close" #(.delete pages res)))

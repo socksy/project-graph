@@ -5,15 +5,19 @@
 (defn- apply-theme! [theme]
   (set! (.. js/document -documentElement -dataset -theme) theme))
 
-;; A toggle lasts until the page reloads or the system's setting changes.
+;; A toggle lasts until the window closes or the system's setting changes, so a reload after the
+;; server restarts keeps it, and a new window starts from the system's setting.
 (defn- follow-system! [ctx]
   (let [dark (js/matchMedia "(prefers-color-scheme: dark)")
-        record! #((:record! ctx) [{:e "theme" :a "theme/name" :v (if (.-matches dark) "dark" "light")}])]
-    (.addEventListener dark "change" record!)
-    (record!)))
+        system #(if (.-matches dark) "dark" "light")
+        record! (fn [t] ((:record! ctx) [{:e "theme" :a "theme/name" :v t}]))]
+    (.addEventListener dark "change" (fn [] (js/sessionStorage.removeItem "theme") (record! (system))))
+    (record! (or (js/sessionStorage.getItem "theme") (system)))))
 
 (defn- toggle! [ctx]
-  ((:record! ctx) [{:e "theme" :a "theme/name" :v (if (= "dark" ((:current ctx) "theme" "theme/name")) "light" "dark")}]))
+  (let [t (if (= "dark" ((:current ctx) "theme" "theme/name")) "light" "dark")]
+    (js/sessionStorage.setItem "theme" t)
+    ((:record! ctx) [{:e "theme" :a "theme/name" :v t}])))
 
 (def component
   {:name "theme"

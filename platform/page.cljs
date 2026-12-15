@@ -42,8 +42,9 @@
         ctx (system/context sys record! {})
         started (atom false)
         stream (js/EventSource. "/facts")]
-    ;; Opening again after the page started means the server restarted: it has a new token and may serve new code.
-    (set! (.-onopen stream) (fn [] (when @started (js/location.reload))))
+    ;; A server with another token has restarted, and may serve new code. The same one again means
+    ;; the connection dropped and came back, which needs no reload.
+    (.addEventListener stream "server" (fn [e] (when (not= token (.-data e)) (js/location.reload))))
     ;; Views and observers start once the server's facts are in, so the page opens complete.
     (set! (.-onmessage stream)
           (fn [e]
