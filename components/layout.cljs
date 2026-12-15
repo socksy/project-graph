@@ -1,7 +1,13 @@
 ;; A minimal layered layout for small directed graphs, top to bottom, in the manner of Graphviz's
-;; dot: layers by longest path, edges that span layers routed through placeholder points, order
-;; within layers by averaging neighbours' positions, then positions pulled toward neighbours
-;; without overlapping. Pure: ids and edges in, coordinates out.
+;; dot. Each stage takes plain data and returns it:
+;;   layers   by longest path, with a placeholder in each layer an edge crosses (its rail)
+;;   order    within layers by averaging neighbours' positions, keeping the fewest crossings
+;;   place    positions pulled toward neighbours without overlapping, rails straightened, and
+;;            cards nearly under one they're linked to lined up with it (snap)
+;;   ports    where lines meet cards: evenly spaced and centred, straight down where cards overlap
+;;   route    down the rails, or sweeping past cards where nothing is in the way
+;;   paths    jogs between rows that share an angle across a gap, with squircle-like corners
+;; Pure: sizes and edges in, coordinates and SVG paths out.
 (ns layout)
 
 (defn- layers
@@ -104,63 +110,172 @@
                     (sort wants))]
     (mapv (fn [i] (+ c (* d (offset i)))) (range n))))
 
+(defn- band
+  "The band a jog from a down to b crosses, as [top bottom]: from the bottom of the row it leaves
+  to the top of the row it enters, given the rows' bottoms and tops."
+  [{:keys [bottoms tops]} a b]
+  [(apply min (filter #(>= % (- (:y a) 0.5)) (conj (vec bottoms) (:y a))))
+   (apply max (filter #(<= % (+ (:y b) 0.5)) (conj (vec tops) (:y b))))])
+
 (defn- jog
-  "SVG commands from a down to b across the band [top bottom]: straight down, a corner, a straight
-  at phi from vertical across the middle of the band, a corner, and straight down. Each corner
-  reaches as far along its straights as the band allows, so it is as gentle as it can be. A corner
-  is one cubic with both controls at the corner's point, so its bend grows from nothing where it
-  leaves a straight, as a squircle's does."
+  "The pieces of a line from a down to b across the band [top bottom], each [:line to] or [:curve
+  corner to]: straight down, a corner, a straight at phi from vertical across the middle of the
+  band, a corner, and straight down. Each corner reaches as far along its straights as the band
+  allows, so it is as gentle as it can be. A corner is one cubic with both controls at the
+  corner's point, so its bend grows from nothing where it leaves a straight, as a squircle's does."
   [a b [top bottom] phi]
   (let [dx (- (:x b) (:x a)) adx (js/Math.abs dx) s (js/Math.sign dx)
         ;; A jog too narrow for its corners at phi turns less, so they meet as one gentle S.
         phi (min phi (* 2 (js/Math.atan2 adx (- bottom top))))
         half (/ adx (* 2 (js/Math.tan phi)))
         l (min (- (/ (- bottom top) 2) half) (/ adx (* 2 (js/Math.sin phi))))
-        mid (/ (+ top bottom) 2) y1 (- mid half) y2 (+ mid half)
-        pt (fn [x y] (str x " " y))]
+        mid (/ (+ top bottom) 2) y1 (- mid half) y2 (+ mid half)]
     (if (< adx 0.5)
-      (str " L" (pt (:x b) (:y b)))
-      (str " L" (pt (:x a) (- y1 l))
-           " C" (pt (:x a) y1) " " (pt (:x a) y1) " " (pt (+ (:x a) (* s l (js/Math.sin phi))) (+ y1 (* l (js/Math.cos phi))))
-           " L" (pt (- (:x b) (* s l (js/Math.sin phi))) (- y2 (* l (js/Math.cos phi))))
-           " C" (pt (:x b) y2) " " (pt (:x b) y2) " " (pt (:x b) (+ y2 l))
-           " L" (pt (:x b) (:y b))))))
+      [[:line b]]
+      [[:line {:x (:x a) :y (- y1 l)}]
+       [:curve {:x (:x a) :y y1} {:x (+ (:x a) (* s l (js/Math.sin phi))) :y (+ y1 (* l (js/Math.cos phi)))}]
+       [:line {:x (- (:x b) (* s l (js/Math.sin phi))) :y (- y2 (* l (js/Math.cos phi)))}]
+       [:curve {:x (:x b) :y y2} {:x (:x b) :y (+ y2 l)}]
+       [:line b]])))
+
+(defn- svg [start pieces]
+  (let [pt (fn [{:keys [x y]}] (str x " " y))]
+    (apply str "M" (pt start)
+           (for [[kind c p] pieces]
+             (if (= kind :line) (str " L" (pt c)) (str " C" (pt c) " " (pt c) " " (pt p)))))))
+
+(defn- traced
+  "Points along pieces that begin at start."
+  [start pieces]
+  (first (reduce (fn [[out a] [kind c p]]
+                   (let [b (if (= kind :line) c p)
+                         at (fn [t] (if (= kind :line)
+                                      {:x (+ (:x a) (* t (- (:x b) (:x a)))) :y (+ (:y a) (* t (- (:y b) (:y a))))}
+                                      (let [u (- 1 t) w (+ (* 3 u u t) (* 3 u t t))]
+                                        {:x (+ (* u u u (:x a)) (* w (:x c)) (* t t t (:x b)))
+                                         :y (+ (* u u u (:y a)) (* w (:y c)) (* t t t (:y b)))})))]
+                     [(into out (map #(at (/ % 12)) (range 1 13))) b]))
+                 [[start] start] pieces)))
 
 (defn paths
   "SVG paths for routes, each a list of points going down that it leaves and reaches vertically.
   Between two points a line jogs across the band between the rows it leaves and enters, given as
-  the bottoms and tops of the rows. Every jog across one band shares its angle, so they run
-  parallel: the angle at which the widest jog's straight part takes half the band's height,
-  leaving the other half for its corners."
-  [routes {:keys [bottoms tops]}]
-  (let [band (fn [a b] [(apply min (filter #(>= % (- (:y a) 0.5)) (conj (vec bottoms) (:y a))))
-                        (apply max (filter #(<= % (+ (:y b) 0.5)) (conj (vec tops) (:y b))))])
-        jogs (for [ps routes [a b] (partition 2 1 ps) :let [[top bottom] (band a b)]]
+  the rows' bottoms and tops. Every jog across one band shares its angle, so they run parallel:
+  the angle at which the widest jog's straight part takes half the band's height, leaving the
+  other half for its corners."
+  [routes rows]
+  (let [jogs (for [ps routes [a b] (partition 2 1 ps) :let [[top bottom] (band rows a b)]]
                {:key (str top "," bottom) :h (- bottom top) :dx (js/Math.abs (- (:x b) (:x a)))})
         angle (into {} (for [[k js] (group-by :key jogs)]
                          [k (js/Math.atan2 (* 2 (apply max (map :dx js))) (:h (first js)))]))]
     (vec (for [ps routes]
-           (apply str "M" (:x (first ps)) " " (:y (first ps))
-                  (for [[a b] (partition 2 1 ps) :let [[top bottom :as k] (band a b)]]
-                    (jog a b k (get angle (str top "," bottom)))))))))
+           (svg (first ps) (mapcat (fn [[a b]] (let [[top bottom :as k] (band rows a b)]
+                                                 (jog a b k (get angle (str top "," bottom)))))
+                                   (partition 2 1 ps)))))))
 
-(defn- piece
-  "The S from a to b as two cubics [p c c q], leaving a and reaching b vertically: close to how
-  a jog between them is drawn, to check whether a route's pieces clear the cards."
-  [a b]
-  (let [k (/ (- (:y b) (:y a)) 4)
-        mid {:x (/ (+ (:x a) (:x b)) 2) :y (/ (+ (:y a) (:y b)) 2)}
-        ca (update a :y + k)
-        cb (update b :y - k)]
-    [[a ca ca mid] [mid cb cb b]]))
+(def defaults
+  {:gap 24        ; between cards in a row
+   :rank-gap 44   ; between rows
+   :via-width 12  ; the room a rail takes in its row
+   :port-gap 16   ; between lines meeting one card, and from its corners
+   :arrow 0       ; how far short of its target a line stops, for an arrowhead
+   :snap 40})     ; how far apart two linked cards may be and still line up
+
+(defn- edge-key [{:keys [from to]}] (str from ">" to))
+
+(defn- place
+  "Each node's x: four times, every node moves toward the average of its neighbours, each row
+  spread so nothing overlaps; then each rail aims for the line between its edge's ends, so long
+  edges run straight, and the rows are spread again."
+  [rows routed size gap]
+  (let [neighbours (reduce (fn [m {:keys [path]}]
+                             (reduce (fn [m [a b]] (-> m (update a (fnil conj []) b) (update b (fnil conj []) a)))
+                                     m (map vector path (rest path))))
+                           {} routed)
+        widths (fn [r] (mapv #(:w (size %)) r))
+        settle (fn [x-of]
+                 (reduce (fn [x-of r]
+                           (let [wants (mapv (fn [id] (let [ns (keep #(get x-of %) (get neighbours id))]
+                                                        (if (seq ns) (/ (apply + ns) (count ns)) (get x-of id 0))))
+                                             r)]
+                             (merge x-of (zipmap r (spread wants (widths r) gap)))))
+                         x-of rows))
+        start (into {} (mapcat (fn [r] (map vector r (spread (vec (repeat (count r) 0)) (widths r) gap))) rows))
+        settled (nth (iterate settle start) 4)
+        straight (into {} (for [{:keys [from to path]} routed
+                                :let [vias (butlast (rest path)) steps (inc (count vias))]
+                                [i id] (map-indexed vector vias)]
+                            [id (+ (get settled from) (* (/ (inc i) steps) (- (get settled to) (get settled from))))]))]
+    (reduce (fn [x-of r] (merge x-of (zipmap r (spread (mapv #(get straight % (get x-of %)) r) (widths r) gap))))
+            settled rows)))
+
+(defn- snap
+  "Positions with a card that is nearly under a card it's linked to lined up with it exactly, so
+  their line runs straight down between their centres: going down the rows, the lower card moves
+  if its row has room, else the upper one if its row has."
+  [x-of rows routed size gap limit]
+  (let [above (reduce (fn [m {:keys [from to path]}] (if (= 2 (count path)) (update m to (fnil conj []) from) m)) {} routed)
+        place-in (into {} (for [r rows [i id] (map-indexed vector r)] [id [r i]]))
+        apart (fn [a b] (+ (/ (+ (:w (size a)) (:w (size b))) 2) gap))
+        room? (fn [x-of id x]
+                (let [[r i] (get place-in id)]
+                  (and (or (zero? i) (>= (- x (get x-of (nth r (dec i)))) (apart (nth r (dec i)) id)))
+                       (or (= i (dec (count r))) (>= (- (get x-of (nth r (inc i))) x) (apart id (nth r (inc i))))))))]
+    (reduce (fn [x-of id]
+              (let [off (fn [k] (js/Math.abs (- (get x-of k) (get x-of id))))
+                    near (first (sort-by off (filter #(< (off %) limit) (get above id))))]
+                (cond (nil? near) x-of
+                      (room? x-of id (get x-of near)) (assoc x-of id (get x-of near))
+                      (room? x-of near (get x-of id)) (assoc x-of near (get x-of id))
+                      :else x-of)))
+            x-of (apply concat (rest rows)))))
+
+(defn- lined-up
+  "Where a line that can run straight down meets its cards, given its two places [o i] and the
+  spans of its cards: halfway across their overlap when each card has only this line on that
+  side, else at the place of the end whose card has other lines too, when the other card reaches
+  it, else where they were."
+  [[o i] from-span to-span from-alone? to-alone?]
+  (let [inside? (fn [x [lo hi]] (<= (- lo 0.01) x (+ hi 0.01)))]
+    (cond (and from-alone? to-alone?)
+          (let [mid (/ (+ (max (first from-span) (first to-span)) (min (second from-span) (second to-span))) 2)] [mid mid])
+          (and from-alone? (inside? i from-span)) [i i]
+          (and to-alone? (inside? o to-span)) [o o]
+          :else [o i])))
+
+(defn- port-ends
+  "Where each edge leaves its source and reaches its target, by edge-key: the lines leaving a
+  card, and those arriving, evenly spaced and centred along its edge, in the order of where they
+  go to or come from, so they don't cross. A line wants the place above the rail it runs down
+  next, or a place within the span of a card it can run straight down to."
+  [x-of routed vias size port-gap]
+  (let [reach (fn [id] (- (/ (:w (size id)) 2) port-gap))
+        span (fn [id] [(- (get x-of id) (reach id)) (+ (get x-of id) (reach id))])
+        straight? (fn [{:keys [from to path]}]
+                    (and (= 2 (count path))
+                         (<= (max (first (span from)) (first (span to))) (min (second (span from)) (second (span to))))))
+        outs (group-by :from routed)
+        ins (group-by :to routed)
+        alone? (fn [groups id] (= 1 (count (get groups id))))
+        along (fn [groups id next-id partner partner-groups]
+                (let [es (sort-by #(get x-of (next-id %)) (get groups id))
+                      wants (into {} (keep-indexed (fn [i e]
+                                                     (cond (contains? vias (next-id e)) [i [(get x-of (next-id e)) (get x-of (next-id e))]]
+                                                           (and (straight? e) (alone? partner-groups (get e partner))) [i (span (get e partner))]))
+                                                   es))]
+                  (zipmap (map edge-key es) (ports (get x-of id) (count es) (reach id) port-gap wants))))
+        out-x (apply merge (for [id (keys outs)] (along outs id #(second (:path %)) :to ins)))
+        in-x (apply merge (for [id (keys ins)] (along ins id #(nth (:path %) (- (count (:path %)) 2)) :from outs)))]
+    (into {} (for [{:keys [from to] :as e} routed :let [k (edge-key e) both [(get out-x k) (get in-x k)]]]
+               [k (if (straight? e) (lined-up both (span from) (span to) (alone? outs from) (alone? ins to)) both)]))))
 
 (defn layout
   "Coordinates for nodes {id {:w :h}} and edges [[from to]]: node centres, each edge's points
   from the bottom of its source to the top of its target and its SVG path, which stops arrow short
-  of the target for an arrowhead, and the size of the whole."
-  [nodes edges {:keys [gap rank-gap via-width port-gap arrow snap]
-                :or {gap 24 rank-gap 44 via-width 12 port-gap 16 arrow 0 snap 40}}]
-  (let [ids (vec (keys nodes))
+  of the target for an arrowhead, and the size of the whole. opts override defaults."
+  [nodes edges opts]
+  (let [{:keys [gap rank-gap via-width port-gap arrow] limit :snap} (merge defaults opts)
+        ids (vec (keys nodes))
         ;; Each edge once, keyed by its ends: distinct compares arrays by identity.
         edges (vec (vals (into {} (keep (fn [[a b]] (when (and (contains? nodes a) (contains? nodes b) (not= a b))
                                                       [(str a "\u0000" b) [a b]]))
@@ -173,117 +288,51 @@
         depth (inc (apply max 0 (vals all-layer)))
         rows (order-layers (mapv (fn [l] (vec (sort (filter #(= l (get all-layer %)) (keys all-layer))))) (range depth))
                            (vec (mapcat (fn [{:keys [path]}] (map vector path (rest path))) routed)))
-        neighbours (reduce (fn [m {:keys [path]}]
-                             (reduce (fn [m [a b]] (-> m (update a (fnil conj []) b) (update b (fnil conj []) a)))
-                                     m (map vector path (rest path))))
-                           {} routed)
         row-height (mapv (fn [r] (apply max 0 (map #(:h (size %)) r))) rows)
-        place (fn [x-of]
-                (reduce (fn [x-of r]
-                          (let [wants (mapv (fn [id] (let [ns (keep #(get x-of %) (get neighbours id))]
-                                                       (if (seq ns) (/ (apply + ns) (count ns)) (get x-of id 0))))
-                                            r)]
-                            (merge x-of (zipmap r (spread wants (mapv #(:w (size %)) r) gap)))))
-                        x-of rows))
-        start (into {} (mapcat (fn [r] (map vector r (spread (vec (repeat (count r) 0)) (mapv #(:w (size %)) r) gap))) rows))
-        settled (nth (iterate place start) 4)
-        ;; Long edges run straight: each placeholder aims for the line between its edge's ends,
-        ;; then each row is spread again so nothing overlaps.
-        straight (into {} (for [{:keys [from to path]} routed
-                                :let [vias (butlast (rest path)) steps (inc (count vias))]
-                                [i id] (map-indexed vector vias)]
-                            [id (+ (get settled from) (* (/ (inc i) steps) (- (get settled to) (get settled from))))]))
-        x-of (reduce (fn [x-of r]
-                       (merge x-of (zipmap r (spread (mapv #(get straight % (get x-of %)) r) (mapv #(:w (size %)) r) gap))))
-                     settled rows)
-        ;; A card nearly under a card it's linked to lines up with it exactly, so their line runs
-        ;; straight down between their centres: the lower card moves if its row has room, else
-        ;; the upper one if its row has.
-        above (reduce (fn [m {:keys [from to path]}] (if (= 2 (count path)) (update m to (fnil conj []) from) m)) {} routed)
-        place-in (into {} (for [r rows [i id] (map-indexed vector r)] [id [r i]]))
-        apart (fn [a b] (+ (/ (+ (:w (size a)) (:w (size b))) 2) gap))
-        room? (fn [x-of id x]
-                (let [[r i] (get place-in id)]
-                  (and (or (zero? i) (>= (- x (get x-of (nth r (dec i)))) (apart (nth r (dec i)) id)))
-                       (or (= i (dec (count r))) (>= (- (get x-of (nth r (inc i))) x) (apart id (nth r (inc i))))))))
-        x-of (reduce (fn [x-of id]
-                       (let [off (fn [k] (js/Math.abs (- (get x-of k) (get x-of id))))
-                             near (first (sort-by off (filter #(< (off %) snap) (get above id))))]
-                         (cond (nil? near) x-of
-                               (room? x-of id (get x-of near)) (assoc x-of id (get x-of near))
-                               (room? x-of near (get x-of id)) (assoc x-of near (get x-of id))
-                               :else x-of)))
-                     x-of (apply concat (rest rows)))
+        x-of (snap (place rows routed size gap) rows routed size gap limit)
+        ends (port-ends x-of routed vias size port-gap)
         left (apply min (map (fn [[id x]] (- x (/ (:w (size id)) 2))) x-of))
         right (apply max (map (fn [[id x]] (+ x (/ (:w (size id)) 2))) x-of))
-        ;; Where each edge meets its cards: the lines leaving a card, and those arriving, evenly
-        ;; spaced and centred along its edge, in the order of where they go to or come from, so
-        ;; they don't cross. A line between neighbouring layers whose cards overlap side to side
-        ;; runs straight down, the card with only that line moving its place to line up.
-        reach (fn [id] (- (/ (:w (size id)) 2) port-gap))
-        span (fn [id] [(- (get x-of id) (reach id)) (+ (get x-of id) (reach id))])
-        straight? (fn [{:keys [from to path]}]
-                    (and (= 2 (count path))
-                         (<= (max (first (span from)) (first (span to))) (min (second (span from)) (second (span to))))))
-        edge-key (fn [{:keys [from to]}] (str from ">" to))
-        outs (group-by :from routed)
-        ins (group-by :to routed)
-        alone? (fn [groups id] (= 1 (count (get groups id))))
-        ;; A line wants the place above the rail it runs down next, or within the span of the
-        ;; card it can run straight down to.
-        spread-out (fn [groups id next-id partner partner-groups]
-                     (let [es (sort-by #(get x-of (next-id %)) (get groups id))
-                           wants (into {} (keep-indexed (fn [i e]
-                                                          (cond (contains? vias (next-id e)) [i [(get x-of (next-id e)) (get x-of (next-id e))]]
-                                                                (and (straight? e) (alone? partner-groups (get e partner))) [i (span (get e partner))]))
-                                                        es))]
-                       (zipmap (map edge-key es) (ports (get x-of id) (count es) (reach id) port-gap wants))))
-        out-x (apply merge (for [id (keys outs)] (spread-out outs id #(second (:path %)) :to ins)))
-        in-x (apply merge (for [id (keys ins)] (spread-out ins id #(nth (:path %) (- (count (:path %)) 2)) :from outs)))
-        within? (fn [x id] (let [[lo hi] (span id)] (<= (- lo 0.01) x (+ hi 0.01))))
-        ends (into {} (for [{:keys [from to] :as e} routed
-                            :let [k (edge-key e) o (get out-x k) i (get in-x k)
-                                  [ox ix] (cond
-                                            (not (straight? e)) [o i]
-                                            (and (alone? outs from) (alone? ins to))
-                                            (let [mid (/ (+ (max (first (span from)) (first (span to)))
-                                                            (min (second (span from)) (second (span to)))) 2)]
-                                              [mid mid])
-                                            (and (alone? outs from) (within? i from)) [i i]
-                                            (and (alone? ins to) (within? o to)) [o o]
-                                            :else [o i])]]
-                        [k [(- ox left) (- ix left)]]))
         ys (vec (reductions + (/ (first row-height) 2)
                             (map (fn [i] (+ (/ (nth row-height i) 2) rank-gap (/ (nth row-height (inc i)) 2)))
                                  (range (dec depth)))))
         at (fn [id] {:x (- (get x-of id) left) :y (nth ys (get all-layer id))})
+        rows-at {:bottoms (map (fn [l] (+ (nth ys l) (/ (nth row-height l) 2))) (range depth))
+                 :tops (map (fn [l] (- (nth ys l) (/ (nth row-height l) 2) arrow)) (range depth))
+                 :widest (- right left)}
         routes (vec (for [{:keys [from to path] :as e} routed :let [[sx ex] (get ends (edge-key e))]]
-                      (route (assoc (update (at from) :y + (/ (:h (size from)) 2)) :x sx)
+                      (route (assoc (update (at from) :y + (/ (:h (size from)) 2)) :x (- sx left))
                              (for [id (butlast (rest path)) :let [{:keys [x y]} (at id) h (nth row-height (get all-layer id))]]
                                {:x x :top (- y (/ h 2)) :bottom (+ y (/ h 2))})
-                             (assoc (update (at to) :y - (/ (:h (size to)) 2)) :x ex)
-                             (for [id ids :when (not (contains? #{from to} id))] (merge (at id) (size id))))))
-        ds (paths (map (fn [ps] (conj (vec (butlast ps)) (update (last ps) :y - arrow))) routes)
-                  {:bottoms (map (fn [l] (+ (nth ys l) (/ (nth row-height l) 2))) (range depth))
-                   :tops (map (fn [l] (- (nth ys l) (/ (nth row-height l) 2) arrow)) (range depth))})]
+                             (assoc (update (at to) :y - (/ (:h (size to)) 2)) :x (- ex left))
+                             (for [id ids :when (not (contains? #{from to} id))] (merge (at id) (size id)))
+                             rows-at)))
+        ds (paths (map (fn [ps] (conj (vec (butlast ps)) (update (last ps) :y - arrow))) routes) rows-at)]
     {:nodes (into {} (map (fn [id] [id (at id)]) ids))
      :edges (vec (map (fn [{:keys [from to]} points d] {:from from :to to :points points :d d}) routed routes ds))
      :width (- right left)
      :height (+ (last ys) (/ (last row-height) 2))}))
 
+(def ^:private clearance 4)
+
 (defn route
   "The points of an edge from start to end that passes the rails {:x :top :bottom}, one for each
   layer it crosses: the line runs straight down a rail beside the cards in that layer, unless it
-  can reach a later rail, or the end, in one piece that touches no card {:x :y :w :h}."
-  [start rails end cards]
-  (let [clear? (fn [a b] (not-any? (fn [[[p c1 c2 q] t]]
-                                     (let [u (- 1 t)
-                                           at (fn [k] (+ (* u u u (get p k)) (* 3 u u t (get c1 k)) (* 3 u t t (get c2 k)) (* t t t (get q k))))]
-                                       (some (fn [{:keys [x y w h]}]
-                                               (and (< (- x (/ w 2) 4) (at :x) (+ x (/ w 2) 4))
-                                                    (< (- y (/ h 2) 4) (at :y) (+ y (/ h 2) 4))))
-                                             cards)))
-                                   (for [c (piece a b) i (range 1 13)] [c (/ i 12)])))]
+  can reach a later rail, or the end, in one piece that touches no card {:x :y :w :h}. rows has
+  the rows' bottoms and tops, as paths takes them, and the widest any jog can be. A piece's angle
+  depends on every line across its band, so it is checked at angles from the gentlest it can be
+  drawn at to the steepest, which brackets the one it gets."
+  [start rails end cards {:keys [widest] :as rows}]
+  (let [hits? (fn [{:keys [x y]}]
+                (some (fn [c] (and (< (- (:x c) (/ (:w c) 2) clearance) x (+ (:x c) (/ (:w c) 2) clearance))
+                                   (< (- (:y c) (/ (:h c) 2) clearance) y (+ (:y c) (/ (:h c) 2) clearance))))
+                      cards))
+        clear? (fn [a b]
+                 (let [[top bottom :as k] (band rows a b) h (- bottom top) adx (js/Math.abs (- (:x b) (:x a)))
+                       lo (js/Math.atan2 (* 2 adx) h)
+                       hi (max lo (min (js/Math.atan2 (* 2 widest) h) (* 2 (js/Math.atan2 adx h))))]
+                   (not-any? (fn [i] (some hits? (traced a (jog a b k (+ lo (* (/ i 4) (- hi lo)))))))
+                             (range 5))))]
     (loop [from start rails (vec rails) out [start]]
       (if (or (empty? rails) (clear? from end))
         (conj out end)

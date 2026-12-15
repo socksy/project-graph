@@ -55,21 +55,35 @@
 (defn- arrival [{:keys [points]}] (:x (last points)))
 (defn- departure [{:keys [points]}] (:x (first points)))
 
-(check "an edge that skips a layer curves round the card in that layer, not through it"
-  #(let [{placed :nodes edges :edges} passing]
-     (doseq [{:keys [from to d]} edges
-             p (samples d)
-             [k at] placed :when (not (contains? #{from to} k))]
-       (assert/ok (not (inside? p at card)) (str from "→" to " runs through " k " at " (:x p) "," (:y p))))))
+(def tall {:w 230 :h 98})
+
+(def milestone
+  ;; A copy of a real milestone's graph.
+  [{"2891" tall "2826" card "2829" tall "2830" card "2916" card "2828" tall "2914" card "2913" card
+    "2892" card "2887" card "2882" tall "2881" card}
+   [["2891" "2826"] ["2891" "2829"] ["2891" "2830"] ["2829" "2916"] ["2829" "2828"] ["2916" "2828"]
+    ["2828" "2914"] ["2913" "2914"] ["2892" "2913"] ["2892" "2914"] ["2887" "2882"] ["2887" "2881"]]])
+
+(check "no line runs through a card it doesn't join"
+  #(doseq [[nodes edges] [[{"A" card "B" card "C" card "D" card} [["A" "B"] ["B" "C"] ["A" "C"] ["D" "C"]]]
+                          milestone
+                          [{"A" card "B" card "C" card "D" card "E" card} [["A" "B"] ["B" "C"] ["C" "D"] ["A" "D"] ["E" "B"]]]]
+           :let [{placed :nodes lines :edges} (layout/layout nodes edges {:arrow 8})]
+           {:keys [from to d]} lines
+           p (samples d)
+           [k at] placed :when (not (contains? #{from to} k))]
+     (assert/ok (not (inside? p at (get nodes k))) (str from "→" to " runs through " k " at " (:x p) "," (:y p)))))
+
+(def rows-around {:bottoms [0 124] :tops [44 168] :widest 600})
 
 (check "with nothing in the way, a long edge sweeps straight to its target"
   #(assert/deepEqual
-    (layout/route {:x 0 :y 0} [{:x 140 :top 44 :bottom 124}] {:x 300 :y 168} [{:x -200 :y 84 :w 230 :h 80}])
+    (layout/route {:x 0 :y 0} [{:x 140 :top 44 :bottom 124}] {:x 300 :y 168} [{:x -200 :y 84 :w 230 :h 80}] rows-around)
     [{:x 0 :y 0} {:x 300 :y 168}]))
 
 (check "a long edge that can't sweep past a card takes the rail beside it"
   #(assert/deepEqual
-    (layout/route {:x 0 :y 0} [{:x 140 :top 44 :bottom 124}] {:x 0 :y 168} [{:x 0 :y 84 :w 230 :h 80}])
+    (layout/route {:x 0 :y 0} [{:x 140 :top 44 :bottom 124}] {:x 0 :y 168} [{:x 0 :y 84 :w 230 :h 80}] rows-around)
     [{:x 0 :y 0} {:x 140 :y 44} {:x 140 :y 124} {:x 0 :y 168}]))
 
 (check "cards that overlap side to side are joined by a straight line down"
