@@ -130,29 +130,74 @@
                      settled rows)
         left (apply min (map (fn [[id x]] (- x (/ (:w (size id)) 2))) x-of))
         right (apply max (map (fn [[id x]] (+ x (/ (:w (size id)) 2))) x-of))
-        at (fn [id] {:x (- (get x-of id) left) :y (nth ys (get all-layer id))})]
+        at (fn [id] {:x (- (get x-of id) left) :y (nth ys (get all-layer id))})
+        ;; Where each edge meets its cards: straight down where two cards in neighbouring layers
+        ;; overlap side to side, else its own place along the card's edge, in the order of where
+        ;; the edges come from or go to, so lines meeting at one card don't cross.
+        port-gap 16
+        straight-x (fn [{:keys [from to path]}]
+                     (when (= 2 (count path))
+                       (let [reach (fn [id] (- (/ (:w (size id)) 2) port-gap))
+                             lo (max (- (get x-of from) (reach from)) (- (get x-of to) (reach to)))
+                             hi (min (+ (get x-of from) (reach from)) (+ (get x-of to) (reach to)))]
+                         (when (<= lo hi) (/ (+ lo hi) 2)))))
+        edge-key (fn [{:keys [from to]}] (str from ">" to))
+        ports (fn [end toward]
+                (into {} (for [[id es] (group-by end (remove straight-x routed))
+                               :let [n (count es)]
+                               [i e] (map-indexed vector (sort-by toward es))]
+                           [(edge-key e) (+ (get x-of id) (* port-gap (- i (/ (dec n) 2))))])))
+        out-x (ports :from #(get x-of (second (:path %))))
+        in-x (ports :to #(get x-of (nth (:path %) (- (count (:path %)) 2))))]
     {:nodes (into {} (map (fn [id] [id (at id)]) ids))
-     :edges (vec (for [{:keys [from to path]} routed]
+     :edges (vec (for [{:keys [from to path] :as e} routed
+                       :let [x (straight-x e)
+                             sx (- (if (some? x) x (get out-x (edge-key e))) left)
+                             ex (- (if (some? x) x (get in-x (edge-key e))) left)]]
                    {:from from :to to
-                    :points (vec (concat [(update (at from) :y + (/ (:h (size from)) 2))]
-                                         (map at (butlast (rest path)))
-                                         [(update (at to) :y - (/ (:h (size to)) 2))]))}))
+                    :points (route (assoc (update (at from) :y + (/ (:h (size from)) 2)) :x sx)
+                                   (for [id (butlast (rest path)) :let [{:keys [x y]} (at id) h (nth row-height (get all-layer id))]]
+                                     {:x x :top (- y (/ h 2)) :bottom (+ y (/ h 2))})
+                                   (assoc (update (at to) :y - (/ (:h (size to)) 2)) :x ex)
+                                   (for [id ids :when (not (contains? #{from to} id))] (merge (at id) (size id))))}))
      :width (- right left)
      :height (+ (last ys) (/ (last row-height) 2))}))
 
+(defn- piece
+  "The S from a to b as two cubics [p c c q], which leave a and reach b vertically. Each cubic's
+  controls are one point, so its bend grows from nothing at both ends, as a squircle's does: a
+  straight run eases into the curve, and the two halves meet where the S changes direction."
+  [a b]
+  (let [k (/ (- (:y b) (:y a)) 4)
+        mid {:x (/ (+ (:x a) (:x b)) 2) :y (/ (+ (:y a) (:y b)) 2)}
+        ca (update a :y + k)
+        cb (update b :y - k)]
+    [[a ca ca mid] [mid cb cb b]]))
+
 (defn curve
-  "An SVG path through points, as one smooth curve (Catmull-Rom, as cubic Béziers) that leaves its
-  source and reaches its target vertically, as dot's splines do."
+  "An SVG path through points going down, one S-shaped piece between each two, leaving and reaching
+  every point vertically, as dot's splines do: straight down where two points share an x."
   [points]
-  (let [ps (vec points)
-        n (count ps)
-        ;; At the ends the curve is pulled straight down, so it leaves and arrives vertically.
-        tangent (fn [i] (if (or (zero? i) (= i (dec n)))
-                          {:x 0 :y (* 1.5 (- (:y (nth ps (min (dec n) (inc i)))) (:y (nth ps (max 0 (dec i))))))}
-                          {:x (/ (- (:x (nth ps (inc i))) (:x (nth ps (dec i)))) 2)
-                           :y (/ (- (:y (nth ps (inc i))) (:y (nth ps (dec i)))) 2)}))]
-    (str "M" (:x (first ps)) " " (:y (first ps))
-         (apply str (for [i (range (dec n))
-                          :let [a (nth ps i) b (nth ps (inc i)) ta (tangent i) tb (tangent (inc i))]]
-                      (str " C" (+ (:x a) (/ (:x ta) 3)) " " (+ (:y a) (/ (:y ta) 3)) " "
-                           (- (:x b) (/ (:x tb) 3)) " " (- (:y b) (/ (:y tb) 3)) " " (:x b) " " (:y b)))))))
+  (str "M" (:x (first points)) " " (:y (first points))
+       (apply str (for [[a b] (partition 2 1 points) [_ c1 c2 q] (piece a b)]
+                    (str " C" (:x c1) " " (:y c1) " " (:x c2) " " (:y c2) " " (:x q) " " (:y q))))))
+
+(defn route
+  "The points of an edge from start to end that passes the rails {:x :top :bottom}, one for each
+  layer it crosses: the line runs straight down a rail beside the cards in that layer, unless it
+  can reach a later rail, or the end, in one piece that touches no card {:x :y :w :h}."
+  [start rails end cards]
+  (let [clear? (fn [a b] (not-any? (fn [[[p c1 c2 q] t]]
+                                     (let [u (- 1 t)
+                                           at (fn [k] (+ (* u u u (get p k)) (* 3 u u t (get c1 k)) (* 3 u t t (get c2 k)) (* t t t (get q k))))]
+                                       (some (fn [{:keys [x y w h]}]
+                                               (and (< (- x (/ w 2) 4) (at :x) (+ x (/ w 2) 4))
+                                                    (< (- y (/ h 2) 4) (at :y) (+ y (/ h 2) 4))))
+                                             cards)))
+                                   (for [c (piece a b) i (range 1 13)] [c (/ i 12)])))]
+    (loop [from start rails (vec rails) out [start]]
+      (if (or (empty? rails) (clear? from end))
+        (conj out end)
+        (let [i (or (last (filter #(clear? from {:x (:x (nth rails %)) :y (:top (nth rails %))}) (range (count rails)))) 0)
+              {:keys [x top bottom]} (nth rails i)]
+          (recur {:x x :y bottom} (subvec rails (inc i)) (conj out {:x x :y top} {:x x :y bottom})))))))

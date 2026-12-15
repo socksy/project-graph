@@ -14,6 +14,7 @@ compile() {
 }
 compile "$repo/platform/datalog.cljs" "$out/datalog.mjs"
 compile "$repo/components/tickets.cljs" "$out/tickets.mjs"
+compile "$repo/components/layout.cljs" "$out/layout.mjs"
 for t in "$repo"/test/*_test.cljs; do
   name=$(basename "$t" .cljs)
   compile "$t" "$out/$name.mjs"
