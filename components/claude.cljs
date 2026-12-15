@@ -206,7 +206,9 @@
     [{:watch "request-waiting"
       :added ^:async (fn [[r] ctx]
                (let [p (js-await (plan ctx r))
-                     shell (or (.-SHELL js/process.env) "/bin/sh")
+                     os (js-await (js/import "node:os"))
+                     ;; Not $SHELL: inside nix develop that is nix's bash, whose login PATH can find an older claude.
+                     shell (or (.-shell (.userInfo os)) "/bin/sh")
                      error (or (:error p)
                                (js-await (run! (terminal-argv (= "darwin" js/process.platform) shell (:dir p) (:argv p)))))]
                  ((:record! ctx) (cond-> [{:e r :a "request/outcome" :v (if error (str "error: " error) "launched")}]
