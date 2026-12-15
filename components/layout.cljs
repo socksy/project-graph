@@ -164,13 +164,11 @@
   the angle at which the widest jog's straight part takes half the band's height, leaving the
   other half for its corners."
   [routes rows]
-  (let [jogs (for [ps routes [a b] (partition 2 1 ps) :let [[top bottom] (band rows a b)]]
-               {:key (str top "," bottom) :h (- bottom top) :dx (js/Math.abs (- (:x b) (:x a)))})
-        angle (into {} (for [[k js] (group-by :key jogs)]
-                         [k (js/Math.atan2 (* 2 (apply max (map :dx js))) (:h (first js)))]))]
+  (let [widest (reduce (fn [m [a b]] (update-in m (band rows a b) (fnil max 0) (js/Math.abs (- (:x b) (:x a)))))
+                       {} (mapcat #(partition 2 1 %) routes))]
     (vec (for [ps routes]
            (svg (first ps) (mapcat (fn [[a b]] (let [[top bottom :as k] (band rows a b)]
-                                                 (jog a b k (get angle (str top "," bottom)))))
+                                                 (jog a b k (js/Math.atan2 (* 2 (get-in widest k)) (- bottom top)))))
                                    (partition 2 1 ps)))))))
 
 (def defaults
@@ -180,8 +178,6 @@
    :port-gap 16   ; between lines meeting one card, and from its corners
    :arrow 0       ; how far short of its target a line stops, for an arrowhead
    :snap 40})     ; how far apart two linked cards may be and still line up
-
-(defn- edge-key [{:keys [from to]}] (str from ">" to))
 
 (defn- place
   "Each node's x: four times, every node moves toward the average of its neighbours, each row
@@ -244,7 +240,7 @@
           :else [o i])))
 
 (defn- port-ends
-  "Where each edge leaves its source and reaches its target, by edge-key: the lines leaving a
+  "Where each edge leaves its source and reaches its target, as {from {to [x x]}}: the lines leaving a
   card, and those arriving, evenly spaced and centred along its edge, in the order of where they
   go to or come from, so they don't cross. A line wants the place above the rail it runs down
   next, or a place within the span of a card it can run straight down to."
@@ -263,11 +259,14 @@
                                                      (cond (contains? vias (next-id e)) [i [(get x-of (next-id e)) (get x-of (next-id e))]]
                                                            (and (straight? e) (alone? partner-groups (get e partner))) [i (span (get e partner))]))
                                                    es))]
-                  (zipmap (map edge-key es) (ports (get x-of id) (count es) (reach id) port-gap wants))))
-        out-x (apply merge (for [id (keys outs)] (along outs id #(second (:path %)) :to ins)))
-        in-x (apply merge (for [id (keys ins)] (along ins id #(nth (:path %) (- (count (:path %)) 2)) :from outs)))]
-    (into {} (for [{:keys [from to] :as e} routed :let [k (edge-key e) both [(get out-x k) (get in-x k)]]]
-               [k (if (straight? e) (lined-up both (span from) (span to) (alone? outs from) (alone? ins to)) both)]))))
+                  (map vector es (ports (get x-of id) (count es) (reach id) port-gap wants))))
+        by-ends (fn [placed] (reduce (fn [m [{:keys [from to]} x]] (assoc-in m [from to] x)) {} placed))
+        out-x (by-ends (mapcat #(along outs % (fn [e] (second (:path e))) :to ins) (keys outs)))
+        in-x (by-ends (mapcat #(along ins % (fn [e] (nth (:path e) (- (count (:path e)) 2))) :from outs) (keys ins)))]
+    (reduce (fn [m {:keys [from to] :as e}]
+              (let [both [(get-in out-x [from to]) (get-in in-x [from to])]]
+                (assoc-in m [from to] (if (straight? e) (lined-up both (span from) (span to) (alone? outs from) (alone? ins to)) both))))
+            {} routed)))
 
 (defn layout
   "Coordinates for nodes {id {:w :h}} and edges [[from to]]: node centres, each edge's points
@@ -276,10 +275,12 @@
   [nodes edges opts]
   (let [{:keys [gap rank-gap via-width port-gap arrow] limit :snap} (merge defaults opts)
         ids (vec (keys nodes))
-        ;; Each edge once, keyed by its ends: distinct compares arrays by identity.
-        edges (vec (vals (into {} (keep (fn [[a b]] (when (and (contains? nodes a) (contains? nodes b) (not= a b))
-                                                      [(str a "\u0000" b) [a b]]))
-                                        edges))))
+        ;; Each edge once, in order: distinct compares arrays by identity.
+        edges (second (reduce (fn [[seen out] [a b]]
+                                (if (or (get-in seen [a b]) (not (contains? nodes a)) (not (contains? nodes b)) (= a b))
+                                  [seen out]
+                                  [(assoc-in seen [a b] true) (conj out [a b])]))
+                              [{} []] edges))
         layer (layers ids edges)
         routed (with-placeholders layer edges)
         vias (into {} (mapcat :vias routed))
@@ -300,7 +301,7 @@
         rows-at {:bottoms (map (fn [l] (+ (nth ys l) (/ (nth row-height l) 2))) (range depth))
                  :tops (map (fn [l] (- (nth ys l) (/ (nth row-height l) 2) arrow)) (range depth))
                  :widest (- right left)}
-        routes (vec (for [{:keys [from to path] :as e} routed :let [[sx ex] (get ends (edge-key e))]]
+        routes (vec (for [{:keys [from to path]} routed :let [[sx ex] (get-in ends [from to])]]
                       (route (assoc (update (at from) :y + (/ (:h (size from)) 2)) :x (- sx left))
                              (for [id (butlast (rest path)) :let [{:keys [x y]} (at id) h (nth row-height (get all-layer id))]]
                                {:x x :top (- y (/ h 2)) :bottom (+ y (/ h 2))})
