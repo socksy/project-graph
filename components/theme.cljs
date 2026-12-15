@@ -40,6 +40,7 @@ h1{font:700 22px/1.1 system-ui,sans-serif;margin:0;flex:1 1 16em}
 #find{font:inherit;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--node);color:var(--ink);width:11em}
 h1 a{color:inherit;text-decoration:none}h1 a:hover{text-decoration:underline}
 select,header button{font:inherit;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--node);color:var(--ink)}
+select{appearance:none;-webkit-appearance:none;height:36px;padding-right:30px;background-image:linear-gradient(45deg,transparent 50%,var(--sub) 50%),linear-gradient(135deg,var(--sub) 50%,transparent 50%);background-position:calc(100% - 17px) 55%,calc(100% - 12px) 55%;background-size:5px 5px;background-repeat:no-repeat}
 header button{cursor:pointer}button:focus-visible,select:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
 #slot-main{padding:16px max(2vw,8px)}
 .ms{border-top:1px solid var(--line);padding:14px 4px 8px;margin:0 auto 8px;max-width:1400px}
