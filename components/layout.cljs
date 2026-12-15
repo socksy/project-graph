@@ -158,8 +158,8 @@
   "Coordinates for nodes {id {:w :h}} and edges [[from to]]: node centres, each edge's points
   from the bottom of its source to the top of its target and its SVG path, which stops arrow short
   of the target for an arrowhead, and the size of the whole."
-  [nodes edges {:keys [gap rank-gap via-width port-gap arrow]
-                :or {gap 24 rank-gap 44 via-width 12 port-gap 16 arrow 0}}]
+  [nodes edges {:keys [gap rank-gap via-width port-gap arrow snap]
+                :or {gap 24 rank-gap 44 via-width 12 port-gap 16 arrow 0 snap 40}}]
   (let [ids (vec (keys nodes))
         ;; Each edge once, keyed by its ends: distinct compares arrays by identity.
         edges (vec (vals (into {} (keep (fn [[a b]] (when (and (contains? nodes a) (contains? nodes b) (not= a b))
@@ -196,6 +196,24 @@
         x-of (reduce (fn [x-of r]
                        (merge x-of (zipmap r (spread (mapv #(get straight % (get x-of %)) r) (mapv #(:w (size %)) r) gap))))
                      settled rows)
+        ;; A card nearly under a card it's linked to lines up with it exactly, so their line runs
+        ;; straight down between their centres: the lower card moves if its row has room, else
+        ;; the upper one if its row has.
+        above (reduce (fn [m {:keys [from to path]}] (if (= 2 (count path)) (update m to (fnil conj []) from) m)) {} routed)
+        place-in (into {} (for [r rows [i id] (map-indexed vector r)] [id [r i]]))
+        apart (fn [a b] (+ (/ (+ (:w (size a)) (:w (size b))) 2) gap))
+        room? (fn [x-of id x]
+                (let [[r i] (get place-in id)]
+                  (and (or (zero? i) (>= (- x (get x-of (nth r (dec i)))) (apart (nth r (dec i)) id)))
+                       (or (= i (dec (count r))) (>= (- (get x-of (nth r (inc i))) x) (apart id (nth r (inc i))))))))
+        x-of (reduce (fn [x-of id]
+                       (let [off (fn [k] (js/Math.abs (- (get x-of k) (get x-of id))))
+                             near (first (sort-by off (filter #(< (off %) snap) (get above id))))]
+                         (cond (nil? near) x-of
+                               (room? x-of id (get x-of near)) (assoc x-of id (get x-of near))
+                               (room? x-of near (get x-of id)) (assoc x-of near (get x-of id))
+                               :else x-of)))
+                     x-of (apply concat (rest rows)))
         left (apply min (map (fn [[id x]] (- x (/ (:w (size id)) 2))) x-of))
         right (apply max (map (fn [[id x]] (+ x (/ (:w (size id)) 2))) x-of))
         ;; Where each edge meets its cards: the lines leaving a card, and those arriving, evenly

@@ -126,4 +126,21 @@
   #(let [{:keys [points]} (first (filter (fn [e] (= ["A" "C"] [(:from e) (:to e)])) (:edges passing)))]
      (assert/ok (every? (fn [[p q]] (< (js/Math.abs (- (:x q) (:x p))) 16)) (partition 2 1 points)) (js/JSON.stringify points))))
 
+(def dispatch
+  ;; The shape of a real milestone: a blocker over three tickets, the middle one over a ticket
+  ;; that both it and the one between them block.
+  (layout/layout {"T1" card "T2" card "T3" card "T4" card "T5" card "T6" card}
+                 [["T1" "T2"] ["T1" "T3"] ["T1" "T4"] ["T3" "T5"] ["T3" "T6"] ["T5" "T6"]] {}))
+
+(check "a card nearly under a card it's linked to lines up with it exactly"
+  #(let [{placed :nodes} dispatch]
+     (assert/ok (< (js/Math.abs (- (:x (get placed "T3")) (:x (get placed "T1")))) 0.01)
+                (str "T1 at " (:x (get placed "T1")) ", T3 at " (:x (get placed "T3"))))))
+
+(check "lining cards up never crowds them"
+  #(let [{placed :nodes} dispatch
+         rows (vals (group-by :y (vals placed)))]
+     (doseq [r rows [a b] (partition 2 1 (sort-by :x r))]
+       (assert/ok (>= (- (:x b) (:x a)) (+ 230 24 -0.01)) (str (:x a) " and " (:x b))))))
+
 (when (pos? @failures) (js/process.exit 1))
