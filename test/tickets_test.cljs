@@ -59,6 +59,28 @@
                    (ticket "T-2" :state "done" :pr {:state "draft"})))
     []))
 
+(check "a milestone with nothing of yours to pick up marks what blocks your tickets in it, before later milestones"
+  #(assert/deepEqual
+    (picked (board ["m1" "m2"] [["T-1" "T-2"] ["T-3" "T-4"] ["T-3" "T-6"] ["T-7" "T-8"]]
+                   (ticket "T-1" :state "progress" :pr {:state "open"})
+                   (ticket "T-2" :blocked-by ["T-1"])
+                   (ticket "T-3" :mine? false :cluster "m2")
+                   (ticket "T-4" :blocked-by ["T-3"])
+                   (ticket "T-6" :blocked-by ["T-3"])
+                   (ticket "T-7" :state "done")
+                   (ticket "T-8" :mine? false :blocked-by [])
+                   (ticket "T-5" :cluster "m2")))
+    [["T-3" "unblocks 2 of yours in Milestone m1"] ["T-1" "unblocks 1 of yours in Milestone m1"]]))
+
+(check "every milestone has its own next"
+  #(assert/deepEqual
+    (let [m (board ["m1" "m2"] [["T-1" "T-2"]]
+                   (ticket "T-1" :mine? false)
+                   (ticket "T-2" :blocked-by ["T-1"])
+                   (ticket "T-5" :cluster "m2"))]
+      (mapv (fn [c] (mapv :key (t/next-in m c))) (:clusters m)))
+    [["T-1"] ["T-5"]]))
+
 (check "an edge between two done tickets doesn't count, so they aren't drawn as a graph"
   #(let [row (fn [k state] [k (str "Title " k) state nil true "m1" nil nil nil nil nil nil "p"])
          m (t/model {"project-row" [["p" "Project" nil nil nil]]

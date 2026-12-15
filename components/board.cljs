@@ -109,9 +109,9 @@
          (lane m (get t/state-names state) ts {:section (str "ms:" cluster)})))]))
 
 (defn- with-next
-  "The model with the tickets to work on next marked :next?, and the reason each was picked as :why."
-  [m]
-  (reduce (fn [m n] (update-in m [:nodes (:key n)] assoc :next? true :why (:why n))) m (t/next-up m)))
+  "The model with the given tickets to work on next marked :next?, and the reason each was picked as :why."
+  [m picks]
+  (reduce (fn [m n] (update-in m [:nodes (:key n)] assoc :next? true :why (:why n))) m picks))
 
 (def ^:private card-key
   [:p {:class "card-key"}
@@ -131,7 +131,8 @@
       :render (fn [[[_ name url]] _] [:h1 [:a {:href url :target "_blank" :rel "noopener"} name]])}
      {:name "mine" :watch t/watched
       :render (fn [rows _]
-                (let [m (with-next (t/model rows (js/Date.now)))
+                (let [m0 (t/model rows (js/Date.now))
+                      m (with-next m0 (t/next-up m0))
                       {:keys [ready blocked in-review reviews]} (t/mine m)
                       lanes (for [[label ts] [["Ready to work on" ready] ["Blocked" blocked]
                                               ["In review, waiting on others" in-review] ["Waiting on your review" reviews]]
@@ -142,9 +143,10 @@
                        [:p {:class "empty"} "Nothing assigned to you or waiting on your review in this project."])]))}
      {:name "milestones" :watch (conj t/watched "fold-open")
       :render (fn [rows ctx]
-                (let [m (with-next (t/model rows (js/Date.now)))
+                (let [m0 (t/model rows (js/Date.now))
                       open (folds/open-ids rows)]
-                  (for [c (:clusters m) :let [ts (t/section-tickets m (:id c))]]
+                  ;; Each milestone marks only its own picks, though their cards may be drawn in others.
+                  (for [c (:clusters m0) :let [m (with-next m0 (t/next-in m0 c)) ts (t/section-tickets m (:id c))]]
                     [:section {:class "ms" :id (str "ms-" (:id c))}
                      [:h2 (section-label c ts)]
                      (tickets-html ctx open m (:id c) ts)])))}]}
@@ -160,6 +162,7 @@
 .card-key{display:flex;flex-wrap:wrap;gap:2px 14px;margin:0;font-size:12px;color:var(--sub)}
 .card-key i{display:inline-block;width:14px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px;background:var(--bg);border:1.5px solid var(--edge)}
 .card-key i.unassigned{border-style:dashed}.card-key i.stub{--bg:transparent;--edge:var(--line)}
+.graph .card.stub.next{--bg:transparent;--edge:var(--mine);--key:var(--mine-ink);--sub:var(--mine-ink);--hot:var(--mine-ink);color:var(--ink);border-width:3px}
 .card-key .clock{margin-right:5px;vertical-align:-2px}
 .card.next,.card-key i.next{--on:light-dark(#fff,#1a1a1a);--bg:var(--mine);--key:var(--on);--sub:var(--on);--hot:var(--on);color:var(--on)}
 ")})

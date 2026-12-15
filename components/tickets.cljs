@@ -159,26 +159,42 @@
     (let [new (set (for [[a b] edges :when (and (contains? todo a) (not (contains? seen b)))] b))]
       (if (empty? new) (count seen) (recur (into seen new) new)))))
 
-(defn next-up
-  "What to work on now, each with :why. Your tickets already under way (a draft PR, or in progress
-  without a PR), at most two, earliest milestone and lowest in their stack first. With
-  nothing under way, the ready ticket in the earliest milestone that has one: tickets in a blocking
-  chain before loose ones, the one that unblocks most first."
-  [{:keys [nodes clusters edges]}]
-  (let [order (into {} (map-indexed (fn [i c] [(:id c) i]) clusters))
-        ms (fn [n] (get order (:cluster n) 999))
-        num (fn [n] (js/parseInt (or (second (re-find #"-(\d+)$" (:key n))) 0)))
-        mine (filter #(and (:mine? %) (= "issue" (:kind %)) (not= "done" (:state %))) (vals nodes))
+(defn- upstream
+  "The open tickets that block k, directly or further back along the chain."
+  [nodes k]
+  (loop [seen #{} todo #{k}]
+    (let [new (set (remove #(contains? seen %) (mapcat #(get-in nodes [% :blocked-by]) todo)))]
+      (if (empty? new) seen (recur (into seen new) new)))))
+
+(defn next-in
+  "What to work on now in one milestone, each with :why. Your tickets in it already under way (a
+  draft PR, or in progress without a PR), at most two, lowest in their stack first. Else your ready
+  ticket there: tickets in a blocking chain before loose ones, the one that unblocks most first.
+  Else what holds up your tickets there: at most two unblocked open tickets, from any milestone and
+  anyone, that most of them wait on."
+  [{:keys [nodes clusters edges]} {:keys [id] ms-name :name}]
+  (let [num (fn [n] (js/parseInt (or (second (re-find #"-(\d+)$" (:key n))) 0)))
+        mine (filter #(and (:mine? %) (= "issue" (:kind %)) (not= "done" (:state %)) (= id (:cluster %))) (vals nodes))
         going (keep #(when-let [why (under-way %)] (assoc % :why why)) mine)
-        chained (set (flatten edges))]
-    (if (seq going)
-      (vec (take 2 (sort-by (juxt ms #(count (:blocked-by %)) num) going)))
-      (let [ready (filter #(and (= "todo" (:state %)) (empty? (:blocked-by %))) mine)]
-        (if-let [n (first (sort-by (juxt ms #(not (contains? chained (:key %))) #(- (downstream edges (:key %))) num) ready))]
-          (let [waiting (downstream edges (:key n))]
-            [(assoc n :why (str "next in " (or (:name (first (filter #(= (:id %) (:cluster n)) clusters))) "another project")
-                                (when (pos? waiting) (str " · unblocks " waiting))))])
-          [])))))
+        ready (filter #(and (= "todo" (:state %)) (empty? (:blocked-by %))) mine)]
+    (cond
+      (seq going) (vec (take 2 (sort-by (juxt #(count (:blocked-by %)) num) going)))
+      (seq ready) (let [chained (set (flatten edges))
+                        n (first (sort-by (juxt #(not (contains? chained (:key %))) #(- (downstream edges (:key %))) num) ready))
+                        w (downstream edges (:key n))]
+                    [(assoc n :why (str "next in " ms-name (when (pos? w) (str " · unblocks " w))))])
+      :else (let [order (into {} (map-indexed (fn [i c] [(:id c) i]) clusters))
+                  waiting (frequencies (mapcat #(upstream nodes (:key %)) (filter #(seq (:blocked-by %)) mine)))]
+              (->> waiting
+                   (filter (fn [[k _]] (empty? (get-in nodes [k :blocked-by]))))
+                   (sort-by (fn [[k c]] [(- c) (get order (get-in nodes [k :cluster]) 999) (num (get nodes k))]))
+                   (take 2)
+                   (mapv (fn [[k c]] (assoc (get nodes k) :why (str "unblocks " c " of yours in " ms-name)))))))))
+
+(defn next-up
+  "What to work on now: the next tickets of the earliest milestone that has any."
+  [m]
+  (or (some #(seq (next-in m %)) (:clusters m)) []))
 
 (defn section-tickets [{:keys [nodes]} cluster]
   (vec (by-working-order (filter #(= cluster (:cluster %)) (vals nodes)))))
