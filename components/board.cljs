@@ -82,17 +82,15 @@
         opts (into {} (map (fn [k] [k {:stub? (not (contains? inside k)) :graph? true :section section}]) keys))
         heights (into {} (map (fn [k] [k (card-height m (get nodes k) (get opts k))]) keys))
         {placed :nodes routes :edges width :width height :height}
-        (layout/layout (into {} (map (fn [k] [k {:w card-w :h (get heights k)}]) keys)) (vec touching) {})]
+        (layout/layout (into {} (map (fn [k] [k {:w card-w :h (get heights k)}]) keys)) (vec touching) {:arrow 8})]
     [:div {:class "graph" :style (str "width:" width "px;height:" height "px")}
      [:svg {:width width :height height}
-      (for [{:keys [from to points]} routes
+      (for [{:keys [from to points d]} routes
             :let [open? (not= "done" (get-in nodes [from :state]))
                   cls (str "edge" (when open? " open")
                            (when-not (and (contains? inside from) (contains? inside to)) " outside"))
-                  {:keys [x y]} (last points)
-                  ;; The line stops where the arrowhead starts.
-                  line (conj (vec (butlast points)) {:x x :y (- y 8)})]]
-        [[:path {:class cls :data-from from :data-to to :d (layout/curve line)}]
+                  {:keys [x y]} (last points)]]
+        [[:path {:class cls :data-from from :data-to to :d d}]
          [:path {:class (str "head" (when open? " open")) :data-from from :data-to to
                  :d (str "M" (- x 4.5) " " (- y 9) " L" (+ x 4.5) " " (- y 9) " L" x " " y " Z")}]])]
      (for [k keys :let [{:keys [x y]} (get placed k) n (get nodes k)]]

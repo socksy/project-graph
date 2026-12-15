@@ -9,29 +9,56 @@
        (catch :default e (swap! failures inc) (println "FAIL" name "-" (.-message e)))))
 
 (defn- samples
-  "Points along an SVG path of cubics, as curve draws it."
+  "Points along an SVG path of M, L and C commands."
   [d]
-  (let [nums (mapv js/parseFloat (re-seq #"-?[\d.]+(?:e-?\d+)?" d))
-        cubics (partition 6 (drop 2 nums))]
-    (vec (mapcat (fn [[x0 y0] [x1 y1 x2 y2 x3 y3]]
-                   (for [i (range 0 20) :let [t (/ i 20) u (- 1 t)
-                                              at (fn [a b c e] (+ (* u u u a) (* 3 u u t b) (* 3 u t t c) (* t t t e)))]]
-                     {:x (at x0 x1 x2 x3) :y (at y0 y1 y2 y3)}))
-                 (cons (take 2 nums) (map (fn [c] (drop 4 c)) cubics))
-                 cubics))))
+  (let [tokens (re-seq #"[MLC]|-?[\d.]+(?:e-?\d+)?" d)]
+    (loop [ts tokens at nil out []]
+      (if (empty? ts)
+        out
+        (let [[c & more] ts
+              n (fn [k] (mapv js/parseFloat (take k more)))]
+          (case c
+            "M" (let [[x y] (n 2)] (recur (drop 2 more) {:x x :y y} (conj out {:x x :y y})))
+            "L" (let [[x y] (n 2) b {:x x :y y}]
+                  (recur (drop 2 more) b (into out (for [i (range 1 21) :let [t (/ i 20)]]
+                                                     {:x (+ (:x at) (* t (- x (:x at)))) :y (+ (:y at) (* t (- y (:y at))))}))))
+            "C" (let [[x1 y1 x2 y2 x3 y3] (n 6)
+                      bez (fn [a b c e t] (let [u (- 1 t)] (+ (* u u u a) (* 3 u u t b) (* 3 u t t c) (* t t t e))))]
+                  (recur (drop 6 more) {:x x3 :y y3}
+                         (into out (for [i (range 1 41) :let [t (/ i 40)]]
+                                     {:x (bez (:x at) x1 x2 x3 t) :y (bez (:y at) y1 y2 y3 t)}))))))))))
+
+(defn- cross [a b c] (- (* (- (:x b) (:x a)) (- (:y c) (:y b))) (* (- (:y b) (:y a)) (- (:x c) (:x b)))))
+(defn- dist [a b] (js/Math.hypot (- (:x b) (:x a)) (- (:y b) (:y a))))
+
+(defn- bends
+  "The curvature at each sample of a path, from the circle through it and its neighbours."
+  [ps]
+  (let [ps (vec (keep-indexed (fn [i p] (when (or (zero? i) (> (dist p (nth ps (dec i))) 1e-6)) p)) ps))]
+    (for [[a b c] (partition 3 1 ps)]
+      (/ (* 2 (js/Math.abs (cross a b c))) (* (dist a b) (dist b c) (dist a c))))))
 
 (defn- inside? [{:keys [x y]} {cx :x cy :y} {:keys [w h]}]
   (and (< (- cx (/ w 2)) x (+ cx (/ w 2))) (< (- cy (/ h 2)) y (+ cy (/ h 2)))))
+
+(defn- crosses? [ps qs]
+  (let [turn (fn [a b c] (js/Math.sign (cross a b c)))]
+    (some (fn [[[a b] [c d]]]
+            (and (not= (turn a b c) (turn a b d)) (not= (turn c d a) (turn c d b))))
+          (for [s (partition 2 1 ps) t (partition 2 1 qs)] [s t]))))
 
 (def card {:w 230 :h 80})
 
 ;; A blocker whose arrow passes the ticket it also blocks, on the way to the one below.
 (def passing (layout/layout {"A" card "B" card "C" card "D" card} [["A" "B"] ["B" "C"] ["A" "C"] ["D" "C"]] {}))
 
+(defn- arrival [{:keys [points]}] (:x (last points)))
+(defn- departure [{:keys [points]}] (:x (first points)))
+
 (check "an edge that skips a layer curves round the card in that layer, not through it"
   #(let [{placed :nodes edges :edges} passing]
-     (doseq [{:keys [from to points]} edges
-             p (samples (layout/curve points))
+     (doseq [{:keys [from to d]} edges
+             p (samples d)
              [k at] placed :when (not (contains? #{from to} k))]
        (assert/ok (not (inside? p at card)) (str from "→" to " runs through " k " at " (:x p) "," (:y p))))))
 
@@ -45,42 +72,58 @@
     (layout/route {:x 0 :y 0} [{:x 140 :top 44 :bottom 124}] {:x 0 :y 168} [{:x 0 :y 84 :w 230 :h 80}])
     [{:x 0 :y 0} {:x 140 :y 44} {:x 140 :y 124} {:x 0 :y 168}]))
 
-(defn- cubics [d]
-  (let [nums (mapv js/parseFloat (re-seq #"-?[\d.]+(?:e-?\d+)?" d))]
-    (map (fn [[x0 y0] [x1 y1 x2 y2 x3 y3]] [{:x x0 :y y0} {:x x1 :y y1} {:x x2 :y y2} {:x x3 :y y3}])
-         (cons (take 2 nums) (map (fn [c] (drop 4 c)) (partition 6 (drop 2 nums))))
-         (partition 6 (drop 2 nums)))))
-
-(defn- cross [a b c] (- (* (- (:x b) (:x a)) (- (:y c) (:y b))) (* (- (:y b) (:y a)) (- (:x c) (:x b)))))
-
-(def wiggly (layout/curve [{:x 0 :y 0} {:x 100 :y 60} {:x 100 :y 140} {:x 40 :y 200}]))
-
-(check "a curve leaves and reaches every point it passes through vertically"
-  #(let [cs (vec (cubics wiggly))]
-     (doseq [[_ c1] (take-nth 2 cs)] (assert/ok (contains? #{0 100} (:x c1))))
-     (assert/equal (:x (second (first cs))) 0)
-     (assert/equal (:x (nth (last cs) 2)) 40)))
-
-(check "the curve's bend grows from nothing wherever pieces meet, so straight runs ease into curves"
-  #(doseq [[p0 p1 p2 p3] (cubics wiggly)]
-     (assert/ok (< (js/Math.abs (cross p0 p1 p2)) 1e-6) "bend at the start of a piece")
-     (assert/ok (< (js/Math.abs (cross p1 p2 p3)) 1e-6) "bend at the end of a piece")))
-
 (check "cards that overlap side to side are joined by a straight line down"
-  #(doseq [{:keys [from to points]} (:edges (layout/layout {"A" card "B" card "C" card} [["A" "B"] ["A" "C"]] {}))]
-     (assert/equal (count (set (map :x points))) 1 (str from "→" to " " (js/JSON.stringify points)))))
+  #(doseq [{:keys [from to d]} (:edges (layout/layout {"A" card "B" card "C" card} [["A" "B"] ["A" "C"]] {}))]
+     (assert/equal (count (set (map (fn [p] (js/Math.round (:x p))) (samples d)))) 1 (str from "→" to " " d))))
 
-(defn- crosses? [ps qs]
-  (let [turn (fn [a b c] (js/Math.sign (cross a b c)))]
-    (some (fn [[[a b] [c d]]]
-            (and (not= (turn a b c) (turn a b d)) (not= (turn c d a) (turn c d b))))
-          (for [s (partition 2 1 ps) t (partition 2 1 qs)] [s t]))))
-
-(check "lines arriving at or leaving one card each have their own place on its edge, and don't cross"
+(check "lines arriving at or leaving one card don't cross"
   #(let [{edges :edges} (layout/layout {"P" card "M" card "L" card "T" card "X" card}
                                        [["P" "M"] ["M" "T"] ["P" "T"] ["X" "L"] ["L" "T"]] {})]
      (doseq [e edges f edges :when (and (not= e f) (or (= (:to e) (:to f)) (= (:from e) (:from f))))]
-       (assert/ok (not (crosses? (samples (layout/curve (:points e))) (samples (layout/curve (:points f)))))
-                  (str (:from e) "→" (:to e) " crosses " (:from f) "→" (:to f))))))
+       (assert/ok (not (crosses? (samples (:d e)) (samples (:d f)))) (str (:from e) "→" (:to e) " crosses " (:from f) "→" (:to f))))))
+
+(defn- even-and-centred [xs centre]
+  (let [xs (sort xs) steps (map - (rest xs) xs)]
+    (assert/ok (every? #(< (js/Math.abs (- % (first steps))) 0.01) steps) (str "spaced " (js/JSON.stringify (vec steps))))
+    (assert/ok (< (js/Math.abs (- (/ (reduce + xs) (count xs)) centre)) 0.01) (str (js/JSON.stringify (vec xs)) " not centred on " centre))))
+
+(check "lines arriving at a card are evenly spaced and centred on it"
+  #(let [{placed :nodes edges :edges} (layout/layout {"L" card "M" card "R" card "T" card} [["L" "T"] ["M" "T"] ["R" "T"]] {})]
+     (even-and-centred (map arrival edges) (:x (get placed "T")))))
+
+(check "lines leaving a card are evenly spaced and centred on it, the one to the card below it straight down"
+  #(let [{placed :nodes edges :edges} (layout/layout {"A" card "L" card "M" card "R" card} [["A" "L"] ["A" "M"] ["A" "R"]] {})]
+     (even-and-centred (map departure edges) (:x (get placed "A")))
+     (let [{:keys [d]} (first (filter (fn [e] (= "M" (:to e))) edges))]
+       (assert/equal (count (set (map (fn [p] (js/Math.round (:x p))) (samples d)))) 1))))
+
+(check "places along a card spread out when that keeps lines straight"
+  #(let [{placed :nodes edges :edges} (layout/layout {"L" card "M" card "R" card "T" {:w 600 :h 80}} [["L" "T"] ["M" "T"] ["R" "T"]] {})]
+     (even-and-centred (map arrival edges) (:x (get placed "T")))
+     (doseq [{:keys [from d]} edges]
+       (assert/equal (count (set (map (fn [p] (js/Math.round (:x p))) (samples d)))) 1 (str from "→T bends")))))
+
+(def band-rows {:bottoms [0] :tops [300]})
+
+(check "lines crossing the same gap between rows run parallel"
+  #(let [[a b] (layout/paths [[{:x 0 :y 0} {:x 300 :y 300}] [{:x 60 :y 0} {:x 320 :y 300}]] band-rows)
+         slope (fn [d] (let [ps (samples d) [p q] (first (filter (fn [[p q]] (<= (:y p) 150 (:y q))) (partition 2 1 ps)))]
+                         (/ (- (:x q) (:x p)) (- (:y q) (:y p)))))]
+     (assert/ok (< (js/Math.abs (- (slope a) (slope b))) 0.01) (str (slope a) " vs " (slope b)))))
+
+(check "with room, corners are gentle"
+  #(doseq [d (layout/paths [[{:x 0 :y 0} {:x 300 :y 300}] [{:x 60 :y 0} {:x 320 :y 300}] [{:x 0 :y 0} {:x -40 :y 300}]] band-rows)
+           :let [ks (bends (samples d))]]
+     (assert/ok (<= (apply max 0 ks) (/ 1 30)) (str "bends at radius " (/ 1 (apply max ks)) " in " d))))
+
+(check "every bend eases in from straight"
+  #(doseq [d (concat (layout/paths [[{:x 0 :y 0} {:x 300 :y 300}] [{:x 0 :y 0} {:x -40 :y 300}]] band-rows)
+                     (map :d (:edges passing)))
+           :let [ks (vec (bends (samples d))) most (apply max 0 ks)]]
+     (assert/ok (every? (fn [[a b]] (<= (js/Math.abs (- a b)) (* 0.25 most))) (partition 2 1 ks)) (str "sudden bend in " d))))
+
+(check "a long edge leaves its card straight above the rail beside the card it passes, so it hardly jogs"
+  #(let [{:keys [points]} (first (filter (fn [e] (= ["A" "C"] [(:from e) (:to e)])) (:edges passing)))]
+     (assert/ok (every? (fn [[p q]] (< (js/Math.abs (- (:x q) (:x p))) 16)) (partition 2 1 points)) (js/JSON.stringify points))))
 
 (when (pos? @failures) (js/process.exit 1))
