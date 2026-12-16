@@ -2604,9 +2604,11 @@ dependencies = [
 name = "project-graph"
 version = "0.1.0"
 dependencies = [
+ "gtk",
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
+ "webkit2gtk",
 ]
 
 [[package]]

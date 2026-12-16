@@ -50,6 +50,32 @@ fn is_page(url: &Url) -> bool {
     url.host_str() == Some("127.0.0.1") && url.port() == Some(PORT)
 }
 
+/// WebKitGTK zooms the whole window on a touchpad pinch and never tells the page, so the pinch is
+/// taken before WebKit sees it and handed to the page's window.pinch, which zooms just the board.
+#[cfg(target_os = "linux")]
+fn pinch_to_page(view: &webkit2gtk::WebView) {
+    use gtk::gdk::{ffi, EventTouchpadPinch};
+    use gtk::glib::Propagation;
+    use gtk::prelude::*;
+    use webkit2gtk::WebViewExt;
+    view.connect_event(|view, event| {
+        let Some(pinch) = event.downcast_ref::<EventTouchpadPinch>() else {
+            return Propagation::Proceed;
+        };
+        // gdk's binding has no getter for the phase, so it is read from the event itself.
+        let raw: &ffi::GdkEventTouchpadPinch = pinch.as_ref();
+        let phase = match raw.phase as ffi::GdkTouchpadGesturePhase {
+            ffi::GDK_TOUCHPAD_GESTURE_PHASE_BEGIN => "begin",
+            ffi::GDK_TOUCHPAD_GESTURE_PHASE_UPDATE => "update",
+            _ => return Propagation::Stop,
+        };
+        let (x, y) = pinch.position();
+        let script = format!("window.pinch && window.pinch('{phase}', {}, {x}, {y})", pinch.scale());
+        view.evaluate_javascript(&script, None, None, None::<&gtk::gio::Cancellable>, |_| {});
+        Propagation::Stop
+    });
+}
+
 fn main() {
     let mut server = start_server();
     wait_for(&mut server);
@@ -80,7 +106,8 @@ fn main() {
             let browser = |url: &Url| {
                 let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
             };
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(page))
+            #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(page))
                 .title("Project Graph")
                 .inner_size(1100.0, 900.0)
                 .on_navigation(move |url| is_page(url) || { browser(url); false })
@@ -89,6 +116,8 @@ fn main() {
                     NewWindowResponse::Deny
                 })
                 .build()?;
+            #[cfg(target_os = "linux")]
+            window.with_webview(|webview| pinch_to_page(&webview.inner()))?;
             Ok(())
         })
         .build(tauri::generate_context!())
