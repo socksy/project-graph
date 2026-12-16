@@ -65,7 +65,7 @@ header button{cursor:pointer}button:focus-visible,select:focus-visible{outline:3
 .overdue{color:light-dark(#b3261e,#ff7a70);font-weight:600}
 .warn-icon{width:13px;height:13px;vertical-align:-2px;margin-right:4px}.warn-icon path{fill:var(--critical)}.warn-icon .mark{fill:none;stroke:#fff;stroke-width:1.8;stroke-linecap:round}
 .ms h2{font:700 17px/1.2 system-ui,sans-serif;color:var(--ms-ink);margin:0 0 12px}
-.g{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 24px;margin-bottom:12px;padding:4px;overflow-x:auto}
+.g{display:flex;flex-wrap:wrap;align-items:flex-start;gap:48px;margin-bottom:12px;padding:4px;overflow-x:auto}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:10px}
 
 .mine{--bg:color-mix(in oklch,var(--mine) 24%,var(--node));--edge:var(--mine);--key:var(--mine-ink)}
