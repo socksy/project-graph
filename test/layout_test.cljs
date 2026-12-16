@@ -119,16 +119,28 @@
 
 (def band-rows {:bottoms [0] :tops [300]})
 
-(check "lines crossing the same gap between rows run parallel"
-  #(let [[a b] (layout/paths [[{:x 0 :y 0} {:x 300 :y 300}] [{:x 60 :y 0} {:x 320 :y 300}]] band-rows)
-         slope (fn [d] (let [ps (samples d) [p q] (first (filter (fn [[p q]] (<= (:y p) 150 (:y q))) (partition 2 1 ps)))]
-                         (/ (- (:x q) (:x p)) (- (:y q) (:y p)))))]
-     (assert/ok (< (js/Math.abs (- (slope a) (slope b))) 0.01) (str (slope a) " vs " (slope b)))))
+(check "lines crossing a gap between rows run level across it, each at its own height, without crossing"
+  #(let [[a b] (layout/paths [[{:x 0 :y 0} {:x 400 :y 300}] [{:x 60 :y 0} {:x 460 :y 300}]] band-rows)
+         level (fn [d] (let [ys (map :y (filter (fn [p] (<= 180 (:x p) 280)) (samples d)))]
+                         (assert/ok (< (- (apply max ys) (apply min ys)) 0.5) (str "not level in " d))
+                         (first ys)))]
+     (assert/ok (> (level a) (level b)) (str "the line starting left must cross below: " (level a) " vs " (level b)))))
 
-(check "with room, corners are gentle"
-  #(doseq [d (layout/paths [[{:x 0 :y 0} {:x 300 :y 300}] [{:x 60 :y 0} {:x 320 :y 300}] [{:x 0 :y 0} {:x -40 :y 300}]] band-rows)
-           :let [ks (bends (samples d))]]
-     (assert/ok (<= (apply max 0 ks) (/ 1 30)) (str "bends at radius " (/ 1 (apply max ks)) " in " d))))
+;; Two lines going left: they start 100 apart and end 40 apart.
+(check "two lines crossing a gap together are as far apart across it as at their closest ends"
+  #(let [level (fn [d] (:y (first (filter (fn [p] (<= 150 (:x p) 250)) (samples d)))))
+         [a b] (map level (layout/paths [[{:x 400 :y 0} {:x 40 :y 300}] [{:x 300 :y 0} {:x 0 :y 300}]] band-rows))]
+     (assert/equal (js/Math.round (js/Math.abs (- a b))) 40)))
+
+(check "a line from a card shorter than its row crosses the same gap as the others"
+  #(let [level (fn [d] (:y (first (filter (fn [p] (<= 150 (:x p) 250)) (samples d)))))
+         [a b] (map level (layout/paths [[{:x 400 :y -20} {:x 40 :y 300}] [{:x 300 :y 0} {:x 0 :y 300}]] band-rows))]
+     (assert/equal (js/Math.round (js/Math.abs (- a b))) 40)))
+
+(check "a line turns the same across a tall gap as across a short one"
+  #(let [sharpest (fn [rows] (apply max (bends (samples (first (layout/paths [[{:x 0 :y 0} {:x 300 :y (first (:tops rows))}]] rows))))))
+         tall (sharpest band-rows) short (sharpest {:bottoms [0] :tops [36]})]
+     (assert/ok (< (js/Math.abs (- tall short)) (* 0.05 short)) (str "radius " (/ 1 tall) " vs " (/ 1 short)))))
 
 (check "every bend eases in from straight"
   #(doseq [d (concat (layout/paths [[{:x 0 :y 0} {:x 300 :y 300}] [{:x 0 :y 0} {:x -40 :y 300}]] band-rows)

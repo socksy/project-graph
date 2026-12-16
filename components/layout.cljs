@@ -6,7 +6,8 @@
 ;;            cards nearly under one they're linked to lined up with it (snap)
 ;;   ports    where lines meet cards: evenly spaced and centred, straight down where cards overlap
 ;;   route    down the rails, or sweeping past cards where nothing is in the way
-;;   paths    jogs between rows that share an angle across a gap, with squircle-like corners
+;;   paths    jogs that cross a gap between rows level, each at its own height, with
+;;            squircle-like corners
 ;; Pure: sizes and edges in, coordinates and SVG paths out.
 (ns layout)
 
@@ -112,24 +113,29 @@
 
 (defn- band
   "The band a jog from a down to b crosses, as [top bottom]: from the bottom of the row it leaves
-  to the top of the row it enters, given the rows' bottoms and tops."
+  to the top of the row it enters, given the rows' bottoms and tops, so every line across one gap
+  shares a band, even one from a card shorter than its row."
   [{:keys [bottoms tops]} a b]
-  [(apply min (filter #(>= % (- (:y a) 0.5)) (conj (vec bottoms) (:y a))))
-   (apply max (filter #(<= % (+ (:y b) 0.5)) (conj (vec tops) (:y b))))])
+  (let [below (filter #(>= % (- (:y a) 0.5)) bottoms) above (filter #(<= % (+ (:y b) 0.5)) tops)]
+    [(if (seq below) (apply min below) (:y a))
+     (if (seq above) (apply max above) (:y b))]))
+
+(def ^:private corner 18)
 
 (defn- jog
   "The pieces of a line from a down to b across the band [top bottom], each [:line to] or [:curve
-  corner to]: straight down, a corner, a straight at phi from vertical across the middle of the
-  band, a corner, and straight down. Each corner reaches as far along its straights as the band
-  allows, so it is as gentle as it can be. A corner is one cubic with both controls at the
-  corner's point, so its bend grows from nothing where it leaves a straight, as a squircle's does."
-  [a b [top bottom] phi]
+  corner to]: straight down, a corner, level across the band at y, a corner, and straight down.
+  Each corner reaches as far along its straights as the band allows, up to corner, so lines turn
+  alike in every band. A corner is one cubic with both controls at the corner's point, so its bend grows from
+  nothing where it leaves a straight, as a squircle's does."
+  [a b [top bottom] y]
   (let [dx (- (:x b) (:x a)) adx (js/Math.abs dx) s (js/Math.sign dx)
-        ;; A jog too narrow for its corners at phi turns less, so they meet as one gentle S.
-        phi (min phi (* 2 (js/Math.atan2 adx (- bottom top))))
+        room (* 2 (min (- y top) (- bottom y) corner))
+        ;; A jog too narrow for level corners turns less, so they meet as one gentle S.
+        phi (min (/ js/Math.PI 2) (* 2 (js/Math.atan2 adx room)))
         half (/ adx (* 2 (js/Math.tan phi)))
-        l (min (- (/ (- bottom top) 2) half) (/ adx (* 2 (js/Math.sin phi))))
-        mid (/ (+ top bottom) 2) y1 (- mid half) y2 (+ mid half)]
+        l (min (- (/ room 2) half) (/ adx (* 2 (js/Math.sin phi))))
+        y1 (- y half) y2 (+ y half)]
     (if (< adx 0.5)
       [[:line b]]
       [[:line {:x (:x a) :y (- y1 l)}]
@@ -157,19 +163,42 @@
                      [(into out (map #(at (/ % 12)) (range 1 13))) b]))
                  [[start] start] pieces)))
 
+(defn- levels
+  "The height each of jogs {:a :b :k [top bottom]} crosses its band at. Jogs across one band the
+  same way stack around its middle: going right, the one that starts furthest right on top, and
+  going left the reverse, so none crosses another. Two in a row stack as far apart as their
+  straights are where they are closest, so their corners nest evenly, squeezed if need be to
+  fit the band's middle half."
+  [jogs]
+  (let [groups (reduce (fn [m [i {:keys [a b k]}]]
+                         (let [s (js/Math.sign (- (:x b) (:x a)))]
+                           (update-in m (conj k s) (fn [g] (update (or g {:k k :s s :is []}) :is conj i)))))
+                       {} (map-indexed vector jogs))]
+    (reduce (fn [out {[top bottom] :k s :s is :is}]
+              (let [order (sort-by #(* (- s) (:x (:a (nth jogs %)))) is)
+                    ordered (mapv #(nth jogs %) order)
+                    gaps (map (fn [p q] (min (js/Math.abs (- (:x (:a q)) (:x (:a p))))
+                                             (js/Math.abs (- (:x (:b q)) (:x (:b p))))))
+                              ordered (rest ordered))
+                    offsets (vec (reductions + 0 gaps))
+                    span (last offsets)
+                    squeeze (if (pos? span) (min 1 (/ (- bottom top) 2 span)) 1)
+                    start (- (/ (+ top bottom) 2) (/ (* span squeeze) 2))]
+                (reduce (fn [out [j i]] (assoc out i (+ start (* squeeze (nth offsets j)))))
+                        out (map-indexed vector order))))
+            (vec (repeat (count jogs) 0))
+            (for [m1 (vals groups) m2 (vals m1) g (vals m2)] g))))
+
 (defn paths
   "SVG paths for routes, each a list of points going down that it leaves and reaches vertically.
   Between two points a line jogs across the band between the rows it leaves and enters, given as
-  the rows' bottoms and tops. Every jog across one band shares its angle, so they run parallel:
-  the angle at which the widest jog's straight part takes half the band's height, leaving the
-  other half for its corners."
+  the rows' bottoms and tops, level at the height levels gives it."
   [routes rows]
-  (let [widest (reduce (fn [m [a b]] (update-in m (band rows a b) (fnil max 0) (js/Math.abs (- (:x b) (:x a)))))
-                       {} (mapcat #(partition 2 1 %) routes))]
-    (vec (for [ps routes]
-           (svg (first ps) (mapcat (fn [[a b]] (let [[top bottom :as k] (band rows a b)]
-                                                 (jog a b k (js/Math.atan2 (* 2 (get-in widest k)) (- bottom top)))))
-                                   (partition 2 1 ps)))))))
+  (let [jogs (vec (for [[r ps] (map-indexed vector routes) [a b] (partition 2 1 ps)] {:r r :a a :b b :k (band rows a b)}))
+        ys (levels jogs)
+        pieces (reduce (fn [m [{:keys [r a b k]} y]] (update m r (fnil into []) (jog a b k y)))
+                       {} (map vector jogs ys))]
+    (vec (for [[r ps] (map-indexed vector routes)] (svg (first ps) (get pieces r []))))))
 
 (def defaults
   {:gap 24        ; between cards in a row
@@ -299,8 +328,7 @@
                                  (range (dec depth)))))
         at (fn [id] {:x (- (get x-of id) left) :y (nth ys (get all-layer id))})
         rows-at {:bottoms (map (fn [l] (+ (nth ys l) (/ (nth row-height l) 2))) (range depth))
-                 :tops (map (fn [l] (- (nth ys l) (/ (nth row-height l) 2) arrow)) (range depth))
-                 :widest (- right left)}
+                 :tops (map (fn [l] (- (nth ys l) (/ (nth row-height l) 2) arrow)) (range depth))}
         routes (vec (for [{:keys [from to path]} routed :let [[sx ex] (get-in ends [from to])]]
                       (route (assoc (update (at from) :y + (/ (:h (size from)) 2)) :x (- sx left))
                              (for [id (butlast (rest path)) :let [{:keys [x y]} (at id) h (nth row-height (get all-layer id))]]
@@ -320,19 +348,16 @@
   "The points of an edge from start to end that passes the rails {:x :top :bottom}, one for each
   layer it crosses: the line runs straight down a rail beside the cards in that layer, unless it
   can reach a later rail, or the end, in one piece that touches no card {:x :y :w :h}. rows has
-  the rows' bottoms and tops, as paths takes them, and the widest any jog can be. A piece's angle
-  depends on every line across its band, so it is checked at angles from the gentlest it can be
-  drawn at to the steepest, which brackets the one it gets."
-  [start rails end cards {:keys [widest] :as rows}]
+  the rows' bottoms and tops, as paths takes them. A piece's height depends on every line across
+  its band, so it is checked at heights across the middle half of the band, where levels puts it."
+  [start rails end cards rows]
   (let [hits? (fn [{:keys [x y]}]
                 (some (fn [c] (and (< (- (:x c) (/ (:w c) 2) clearance) x (+ (:x c) (/ (:w c) 2) clearance))
                                    (< (- (:y c) (/ (:h c) 2) clearance) y (+ (:y c) (/ (:h c) 2) clearance))))
                       cards))
         clear? (fn [a b]
-                 (let [[top bottom :as k] (band rows a b) h (- bottom top) adx (js/Math.abs (- (:x b) (:x a)))
-                       lo (js/Math.atan2 (* 2 adx) h)
-                       hi (max lo (min (js/Math.atan2 (* 2 widest) h) (* 2 (js/Math.atan2 adx h))))]
-                   (not-any? (fn [i] (some hits? (traced a (jog a b k (+ lo (* (/ i 4) (- hi lo)))))))
+                 (let [[top bottom :as k] (band rows a b) h (- bottom top)]
+                   (not-any? (fn [i] (some hits? (traced a (jog a b k (+ top (* h (/ (+ 2 i) 8)))))))
                              (range 5))))]
     (loop [from start rails (vec rails) out [start]]
       (if (or (empty? rails) (clear? from end))
