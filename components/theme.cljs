@@ -88,7 +88,7 @@ details.lane summary{cursor:pointer}
 .card.focused{outline:3px solid var(--hot);outline-offset:2px}
 
 
-#slot-main.focus .edge,#slot-main.focus .card{opacity:.2;transition:opacity .15s}#slot-main.focus .on{opacity:1}
+#slot-main.focus .edge,#slot-main.focus .head,#slot-main.focus .card{opacity:.2;transition:opacity .15s}#slot-main.focus .on{opacity:1}
 
 #pie{position:absolute;width:290px;height:290px;margin:-145px 0 0 -145px;opacity:0;transform:scale(.75);transition:opacity .1s,transform .1s ease-in;z-index:9;overflow:visible;pointer-events:none}
 #pie.on{opacity:1;transform:none;pointer-events:auto;transition:none}

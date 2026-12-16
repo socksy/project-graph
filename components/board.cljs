@@ -81,18 +81,19 @@
         keys (distinct (concat (map :key group) (flatten touching)))
         opts (into {} (map (fn [k] [k {:stub? (not (contains? inside k)) :graph? true :section section}]) keys))
         heights (into {} (map (fn [k] [k (card-height m (get nodes k) (get opts k))]) keys))
+        open? (fn [k] (not= "done" (get-in nodes [k :state])))
         {placed :nodes routes :edges width :width height :height}
         (layout/layout (into {} (map (fn [k] [k {:w card-w :h (get heights k)}]) keys)) (vec touching) {:arrow 8})]
     [:div {:class "graph" :style (str "width:" width "px;height:" height "px")}
      [:svg {:width width :height height}
-      (for [{:keys [from to points d]} routes
-            :let [open? (not= "done" (get-in nodes [from :state]))
-                  cls (str "edge" (when open? " open")
-                           (when-not (and (contains? inside from) (contains? inside to)) " outside"))
-                  {:keys [x y]} (last points)]]
-        [[:path {:class cls :data-from from :data-to to :d d}]
-         [:path {:class (str "head" (when open? " open")) :data-from from :data-to to
-                 :d (str "M" (- x 4.5) " " (- y 9) " L" (+ x 4.5) " " (- y 9) " L" x " " y " Z")}]])]
+      (for [{:keys [from to d]} routes]
+        [:path {:class (str "edge" (when (open? from) " open")
+                            (when-not (and (contains? inside from) (contains? inside to)) " outside"))
+                :data-from from :data-to to :d d}])
+      ;; After every line, so no line crosses an arrowhead.
+      (for [{:keys [from to points]} routes :let [{:keys [x y]} (last points)]]
+        [:path {:class (str "head" (when (open? from) " open")) :data-from from :data-to to
+                :d (str "M" x " " (- y 8) " L" x " " y " M" (- x 4.25) " " (- y 5.25) " L" x " " y " L" (+ x 4.25) " " (- y 5.25))}])]
      (for [k keys :let [{:keys [x y]} (get placed k) n (get nodes k)]]
        [:div {:style (str "position:absolute;left:" x "px;top:" y "px")}
         (card m n (assoc (get opts k) :h (get heights k)))])]))
@@ -149,7 +150,7 @@
                      [:h2 (section-label c ts)]
                      (tickets-html ctx open m (:id c) ts)])))}]}
    :css (str ".graph .card{position:absolute;width:" card-w "px;transform:translate(-50%,-50%)}
-.graph .head{fill:var(--line);stroke:none}.graph .head.open{fill:var(--hot)}
+.graph .head{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:butt;stroke-linejoin:round}.graph .head.open{stroke:var(--hot);stroke-width:2}
 .card .top{display:flex;align-items:center;gap:6px}.card .top b{flex:1;min-width:0}
 .card .flags{display:flex;gap:4px;flex:none}
 .card .top svg,.card-key .clock{flex:none;color:var(--sub);width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}

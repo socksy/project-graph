@@ -164,7 +164,7 @@
     (when k
       (let [on (upstream k)]
         (doseq [c (cards)] (.toggle (.-classList c) "on" (contains? on (key-of c))))
-        (doseq [p (js/Array.from (.querySelectorAll main ".edge"))]
+        (doseq [p (js/Array.from (.querySelectorAll main ".edge,.head"))]
           (.toggle (.-classList p) "on" (and (contains? on (.getAttribute p "data-from")) (contains? on (.getAttribute p "data-to")))))))))
 
 (defn- navigable
@@ -293,7 +293,7 @@
       (highlight! nil)
       (let [n (count (filter (fn [c] (let [on (matches? (key-of c) words)] (.toggle (.-classList c) "on" on) on)) (cards)))]
         (.add (.-classList main) "focus")
-        (doseq [p (js/Array.from (.querySelectorAll main ".edge"))] (.remove (.-classList p) "on"))
+        (doseq [p (js/Array.from (.querySelectorAll main ".edge,.head"))] (.remove (.-classList p) "on"))
         (.toggle (.-classList (el "find")) "none" (zero? n))))))
 
 (defn- next-match! [step]
