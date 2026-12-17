@@ -132,6 +132,12 @@
                       (update-in m [from scope] (fn [seen] (if (some? v) (conj (or seen #{}) k) (disj (or seen #{}) k)))))))
           {} facts))
 
+(defn own-retractions
+  "A source's facts, less the removals of values another source wrote: two sources may say the
+  same thing, and one no longer seeing it doesn't make it untrue."
+  [source written-by facts]
+  (vec (remove (fn [{:keys [e a v]}] (and (nil? v) (not= source (written-by e a)))) facts)))
+
 (defn run-every
   "Seconds until a source polls again, for its :every: fast for a while (:for seconds) after any
   of the times it was asked to (:asked-at, in ms), until done? says so, and slow otherwise."

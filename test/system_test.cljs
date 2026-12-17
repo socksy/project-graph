@@ -25,4 +25,10 @@
                      {"claude-sessions" {"sessions" #{(js/JSON.stringify ["s1" "session/cwd"])}}
                       "codex-sessions" {"codex-sessions" #{(js/JSON.stringify ["c1" "session/cwd"])}}}))
 
+(check "a source only takes away what it wrote: another source's value stays when this one stops seeing it"
+  #(let [written-by {["p1" "project/name"] "linear-projects" ["p1" "project/url"] "linear-issues"}
+         gone [{:e "p1" :a "project/name" :v nil} {:e "p1" :a "project/url" :v nil} {:e "p1" :a "project/target" :v "2027-01-01"}]]
+     (assert/deepEqual (system/own-retractions "linear-issues" (fn [e a] (get written-by [e a])) gone)
+                       [{:e "p1" :a "project/url" :v nil} {:e "p1" :a "project/target" :v "2027-01-01"}])))
+
 (when (pos? @failures) (js/process.exit 1))

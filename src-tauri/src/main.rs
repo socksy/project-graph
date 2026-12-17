@@ -106,16 +106,29 @@ fn main() {
             let browser = |url: &Url| {
                 let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
             };
-            #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
-            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(page))
+            let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(page))
                 .title("Project Graph")
                 .inner_size(1100.0, 900.0)
                 .on_navigation(move |url| is_page(url) || { browser(url); false })
                 .on_new_window(move |url, _| {
                     browser(&url);
                     NewWindowResponse::Deny
-                })
-                .build()?;
+                });
+            // The page's header is the window's toolbar, as in other Mac apps: the traffic lights
+            // sit in it, its empty space drags the window, and the window behind it is glass:
+            // Liquid Glass from macOS 26, the title bar material before it.
+            #[cfg(target_os = "macos")]
+            let builder = {
+                use tauri::window::{Effect, EffectsBuilder};
+                builder
+                    .title_bar_style(tauri::TitleBarStyle::Overlay)
+                    .hidden_title(true)
+                    .traffic_light_position(tauri::LogicalPosition::new(20.0, 24.0))
+                    .transparent(true)
+                    .effects(EffectsBuilder::new().effect(Effect::LiquidGlassRegular).effect(Effect::Titlebar).build())
+            };
+            #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+            let window = builder.build()?;
             #[cfg(target_os = "linux")]
             window.with_webview(|webview| pinch_to_page(&webview.inner()))?;
             Ok(())

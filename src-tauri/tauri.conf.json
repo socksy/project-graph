@@ -5,7 +5,8 @@
   "identifier": "local.project-graph",
   "app": {
     "windows": [],
-    "security": { "csp": null }
+    "security": { "csp": null },
+    "macOSPrivateApi": true
   },
   "bundle": {
     "active": true,

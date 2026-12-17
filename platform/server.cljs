@@ -65,15 +65,24 @@
 (defn- send! [res facts]
   (.write res (str "data: " (js/JSON.stringify (vec facts)) "\n\n")))
 
+(defn- ea-key [e a] (js/JSON.stringify [e a]))
+
+(defn- note-writers!
+  "Keeps who wrote each current value in written, a Map, from facts as they are recorded."
+  [written facts]
+  (doseq [{:keys [e a v from]} facts]
+    (if (some? v) (.set written (ea-key e a) from) (.delete written (ea-key e a)))))
+
 (defn- recorder
   "A function that records facts: the shared ones that change something go to the log file and to
-  every page."
-  [sys]
+  every page. written keeps who wrote each current value."
+  [sys written]
   (fs/mkdirSync (path/dirname log-file) #js {:recursive true})
   (fn [facts from]
     (let [at (js/Date.now)
           fresh (vec (filter #(system/shared? sys (:a %))
                              (d/transact! (:db sys) (map #(assoc % :at at :from from) facts))))]
+      (note-writers! written fresh)
       (when (seq fresh)
         (fs/appendFileSync log-file (str (.join (.map fresh #(js/JSON.stringify %)) "\n") "\n"))
         (doseq [res pages] (send! res fresh))))))
@@ -89,9 +98,10 @@
         timer (atom nil)
         on? #((:on? ctx) (:name component))
         record-scope! (fn [scope facts]
-                        (let [{facts* :facts now :seen} (system/diff-scope (get @seen scope) facts)]
+                        (let [{facts* :facts now :seen} (system/diff-scope (get @seen scope) facts)
+                              own (system/own-retractions name (:written-by ctx) facts*)]
                           (swap! seen assoc scope now)
-                          (record! (conj (mapv #(assoc % :scope scope) facts*) {:e name :a "source/error" :v nil}) name)))
+                          (record! (conj (mapv #(assoc % :scope scope) own) {:e name :a "source/error" :v nil}) name)))
         tick ^:async (fn tick []
                (js/clearTimeout @timer)
                (reset! timer (js/setTimeout tick (* 1000 (if (fn? every) (every ctx) (or every 60)))))
@@ -118,7 +128,7 @@
        "<style>" (apply str (map :css (:components sys))) "</style>"
        "<script type=\"importmap\">{\"imports\":{\"squint-cljs/core.js\":\"/squint/core.js\","
        "\"squint-cljs/src/squint/edn.js\":\"/squint/edn.js\"}}</script></head><body>"
-       "<header id=\"slot-header\"></header><main id=\"slot-main\"></main><div id=\"slot-overlay\"></div>"
+       "<header id=\"slot-header\" data-tauri-drag-region=\"deep\"></header><nav id=\"slot-controls\"></nav><main id=\"slot-main\"></main><div id=\"slot-overlay\"></div>"
        "<script type=\"module\">import {start} from \"/build/platform/page.mjs\";"
        "start(" (js/JSON.stringify {:token token :config cfg}) ")</script>"
        "</body></html>"))
@@ -185,7 +195,8 @@
         sys (system/combine (map :component components))
         log (read-log)
         _ (d/transact! (:db sys) log)
-        record! (recorder sys)
+        written (doto (js/Map.) (note-writers! log))
+        record! (recorder sys written)
         token (str (js/crypto.randomUUID))
         secrets (into {} (map (fn [s] [(:key s) s]) (secret-settings (:components sys))))
         file-secrets (read-edn "secrets.edn")
@@ -202,7 +213,7 @@
                          (record-sources!)
                          (record! [{:e "settings" :a (system/setting-attribute "secrets-changed") :v (js/Date.now)}] "secrets")
                          true))
-        ctx (system/context sys record! {:config cfg :secret secret})
+        ctx (system/context sys record! {:config cfg :secret secret :written-by (fn [e a] (.get written (ea-key e a)))})
         seen (system/seen-by-source log)]
     (record-sources!)
     (doseq [c (:components sys) s (get-in c [:server :sources])]

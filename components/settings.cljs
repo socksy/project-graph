@@ -88,7 +88,7 @@
    :page
    {:sources [{:name "settings-keys"
                :start (fn [ctx] (js/addEventListener "keydown" #(on-key ctx %)))}]
-    :views [{:name "settings-button" :slot "header" :watch "settings-open"
+    :views [{:name "settings-button" :slot "controls" :watch "settings-open"
              :render (fn [_ ctx] [:button {:title (if (mac?) "⌘," "Ctrl+,") :on-click (fn [] (set-open! ctx true))} "Settings"])}
             {:name "settings" :slot "overlay" :watch ["settings-open" "setting-fact"]
              :render (fn [{open "settings-open"} ctx] (when (true? (first (first open))) (panel ctx)))}]}

@@ -5,7 +5,7 @@
   {:name "sources"
    :schema {"source/error" {:audience :user}}
    :rules '[[(source-error ?s ?message) [?s :source/error ?message]]]
-   :page {:views [{:name "source-errors" :slot "header" :watch "source-error"
+   :page {:views [{:name "source-errors" :slot "controls" :watch "source-error"
                    :render (fn [tuples _] (for [[s m] (sort-by first tuples)]
                                             [:p {:class "source-error"} [:b (str "Couldn't update from " s)] " " m]))}]}
    :css ".view-source-errors{flex-basis:100%;order:9;display:grid;gap:6px}.view-source-errors:empty{display:none}

@@ -14,6 +14,12 @@
     (.addEventListener dark "change" (fn [] (js/sessionStorage.removeItem "theme") (record! (system))))
     (record! (or (js/sessionStorage.getItem "theme") (system)))))
 
+(defn- mark-mac-app!
+  "In the Mac app the header is the window's toolbar, drawn like a native one."
+  [_]
+  (when (and (.-__TAURI_INTERNALS__ js/window) (.includes js/navigator.platform "Mac"))
+    (.add (.. js/document -documentElement -classList) "mac-app")))
+
 (defn- toggle! [ctx]
   (let [t (if (= "dark" ((:current ctx) "theme" "theme/name")) "light" "dark")]
     (js/sessionStorage.setItem "theme" t)
@@ -24,9 +30,9 @@
    :commands {"toggle-theme" {:run (fn [_ ctx] (toggle! ctx) nil)}}
    :rules '[[(theme ?t) [theme :theme/name ?t]]]
    :page
-   {:sources [{:name "theme" :start follow-system!}]
+   {:sources [{:name "theme" :start follow-system!} {:name "mac-app" :start mark-mac-app!}]
     :observers [{:watch "theme" :added (fn [[t] _] (apply-theme! t))}]
-    :views [{:name "theme" :slot "header" :watch "theme"
+    :views [{:name "theme" :slot "controls" :watch "theme"
              :render (fn [[[t]] ctx]
                        [:button {:title "SPC t t" :on-click (fn [] (toggle! ctx))} (if (= "dark" t) "Light mode" "Dark mode")])}]}
    :css ":root{color-scheme:light dark;--canvas:light-dark(#f5eedb,#2f2f2f);--ms:light-dark(#ebe1c7,#282828);--ms-ink:light-dark(#1d2e44,#e8c96a);--node:light-dark(#fbf7ec,#3a3a3a);--ink:light-dark(#1d2e44,#f2ead6);--sub:light-dark(#6b7a8c,#a3b6bf);--line:light-dark(#cfc3a5,#4d5862);--review:light-dark(#7b97b5,#e8c96a);--hot:light-dark(#611c0e,#e8c96a);--mine:light-dark(#9e3a29,#d4694a);--mine-ink:light-dark(#7d2a1c,#f0a184);--theirs:light-dark(#7b97b5,#527886);--theirs-ink:light-dark(#3d5a7d,#a9cad6);--chart-done:light-dark(#123a69,#b4d3fa);--chart-review:light-dark(#2a62ab,#7cb0f0);--chart-draft:light-dark(#5487c9,#4f86cf);--chart-grid:light-dark(#e3d9bf,#3d3d3d);--critical:#dc3c3d;--chart-open:light-dark(#7c9fd3,#3a6496)}
@@ -34,14 +40,23 @@
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 body{margin:0;background:var(--canvas);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
-header{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:12px max(3vw,12px);border-bottom:1px solid var(--line)}
+header,nav{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:12px max(3vw,12px);border-bottom:1px solid var(--line)}
+.view-projects{order:-1;margin-right:auto}
 h1{font:700 22px/1.1 system-ui,sans-serif;margin:0;flex:1 1 16em}
 #find.none{border-color:var(--critical)}
+.mac-app,.mac-app body{background:transparent}
+.mac-app #slot-main{background:var(--canvas);min-height:calc(100vh - 52px)}
+.mac-app header{position:sticky;top:0;z-index:40;height:52px;flex-wrap:nowrap;gap:4px;padding:0 10px 0 84px;font:13px/1 -apple-system,system-ui,sans-serif;-webkit-user-select:none;user-select:none;background:light-dark(rgb(246 246 246/.72),rgb(42 42 42/.72));-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);border-bottom:1px solid light-dark(rgb(0 0 0/.1),rgb(0 0 0/.6))}
+.mac-app header h1{font:600 15px/1 -apple-system,system-ui,sans-serif;flex:1 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mac-app header h1 a{color:inherit;text-decoration:none;cursor:default}
+.mac-app #find{all:revert;font:13px -apple-system,system-ui,sans-serif}
+.mac-app #slot-controls{background:var(--canvas)}
+.mac-app #find{width:13em}
 #find{font:inherit;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--node);color:var(--ink);width:11em}
 h1 a{color:inherit;text-decoration:none}h1 a:hover{text-decoration:underline}
-select,header button{font:inherit;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--node);color:var(--ink)}
+select,nav button{font:inherit;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--node);color:var(--ink)}
 select{appearance:none;-webkit-appearance:none;height:36px;padding-right:30px;background-image:linear-gradient(45deg,transparent 50%,var(--sub) 50%),linear-gradient(135deg,var(--sub) 50%,transparent 50%);background-position:calc(100% - 17px) 55%,calc(100% - 12px) 55%;background-size:5px 5px;background-repeat:no-repeat}
-header button{cursor:pointer}button:focus-visible,select:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+nav button{cursor:pointer}button:focus-visible,select:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
 #slot-main{padding:16px max(2vw,8px)}
 .ms{border-top:1px solid var(--line);padding:14px 4px 8px;margin:0 auto 8px;max-width:1400px}
 .ms.yours{border-top:0;background:color-mix(in oklch,var(--mine) 10%,var(--canvas));border-radius:12px;padding:12px 16px 4px;margin-bottom:20px}

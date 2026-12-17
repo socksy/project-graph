@@ -321,7 +321,7 @@
    :rules rules
    :page
    {:views
-    [{:name "projects" :slot "header" :watch ["my-project" "viewed-project"]
+    [{:name "projects" :slot "controls" :watch ["my-project" "viewed-project"]
       :render (fn [{mine "my-project" viewed "viewed-project"} ctx]
                 [:select {:aria-label "Project"
                           :on-change (fn [e] ((:record! ctx) [{:e "view" :a "view/project" :v (.-value (.-target e))}]))}

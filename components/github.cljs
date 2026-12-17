@@ -1,4 +1,5 @@
-;; GitHub, through the gh CLI: the state of PRs linked from tickets, and PRs waiting on your review.
+;; GitHub, through its API with a token from the settings, else the gh CLI: the state of PRs linked
+;; from tickets, and PRs waiting on your review.
 (ns github
   (:require ["../platform/system.mjs" :refer [facts]]))
 
@@ -45,12 +46,32 @@
                  (execFile "gh" #js ["api" "graphql" "-f" (str "query=" q)] #js {:maxBuffer 20000000}
                            (fn [err out stderr]
                              (let [data (when (seq out) (:data (js/JSON.parse out)))]
-                               (if (and err (nil? data))
-                                 (fail (js/Error. (str "gh: " (.trim (str stderr out)))))
-                                 (ok data))))))))))
+                               (cond (and err (= "ENOENT" (.-code err)))
+                                     (fail (js/Error. "Add a GitHub token in Settings, or install gh and run gh auth login"))
+                                     (and err (nil? data)) (fail (js/Error. (str "gh: " (.trim (str stderr out)))))
+                                     :else (ok data))))))))))
+
+(defn- ^:async api [token q]
+  (let [res (js-await (js/fetch "https://api.github.com/graphql"
+                                #js {:method "POST"
+                                     :headers #js {"Authorization" (str "Bearer " token) "Content-Type" "application/json"}
+                                     :body (js/JSON.stringify {:query q})}))
+        body (js-await (.json res))]
+    ;; Like gh, partial data counts: a PR that's gone shouldn't hide the others.
+    (when (or (not (.-ok res)) (and (:errors body) (nil? (:data body))))
+      (throw (js/Error. (str "GitHub: " (or (:message (first (:errors body))) (:message body) (.-status res))))))
+    (:data body)))
+
+(defn- graphql [ctx q]
+  (if-let [token ((:secret ctx) "github-token")] (api token q) (gh q)))
 
 (def component
   {:name "github"
+   :title "GitHub"
+   :enabled-by "github"
+   :settings [{:key "github" :type :toggle :label "Show PRs and review requests" :default true}
+              {:key "github-token" :type :secret :label "Token" :env "GITHUB_TOKEN" :file [:github :token]
+               :help "Not needed if gh is installed and logged in. A fine-grained token with read access to pull requests works."}]
    :commands {"open-in-github" {:when (fn [t] (:pr t)) :why (fn [t] (str (:key t) " has no PR")) :run (fn [t] [[:open (get-in t [:pr :url])]])}}
    :schema (merge (into {} (map (fn [a] [a {:audience :user}])
                                 ["pr/number" "pr/title" "pr/state" "pr/checks" "pr/created" "pr/merged" "pr/closed"
@@ -70,7 +91,7 @@
     [{:name "github" :every 60 :watch "linked-pr"
       :poll ^:async (fn [ctx]
               (let [urls (vec (distinct (map second ((:q ctx) ["?k" "?u"] '[(linked-pr ?k ?u)]))))
-                    data (js-await (gh (query urls)))
+                    data (js-await (graphql ctx (query urls)))
                     requested (keep #(when (:url %) %) (get-in data [:rr :nodes]))
                     linked (for [[k repo] data :when (not= k "rr") [_ pr] repo :when pr] pr)]
                 {:scope "github"
