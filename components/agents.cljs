@@ -266,7 +266,9 @@
                :options (fn [ctx] (for [c (:components ctx) :when (and (:agent c) ((:on? ctx) (:name c)))]
                                     [(:id (:agent c)) (:title c)]))}
               {:key "terminal" :type :select :label "Open them in" :default "ghostty"
-               :options [["ghostty" "Ghostty"] ["kitty" "kitty"] ["iterm2" "iTerm2"] ["app" "Each agent's desktop app"]]
+               :options (fn [_] (let [p js/navigator.platform]
+                                  [["ghostty" "Ghostty"] ["kitty" "kitty"] ["iterm2" "iTerm2"]
+                                   ["app" (cond (.includes p "Mac") "macOS App" (.includes p "Win") "Windows App" :else "Linux App")]]))
                :help "A desktop app that can't be given the prompt gets it on your clipboard, to paste."}
               {:key "code-dir" :type :text :label "Code folder" :placeholder "~/code"
                :help "Where repos are cloned, as folder/repo or folder/owner/repo"}

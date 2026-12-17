@@ -1,9 +1,53 @@
 #!/usr/bin/env bash
 # Builds the desktop app with Tauri: a window on the graph page that runs the server while open.
+# The app carries the server, compiled, and the official Node build to run it, so it needs
+# neither nix nor this checkout. On macOS it is signed ad hoc, and zipped to send to someone.
 set -euo pipefail
-cd "$(dirname "$0")/../src-tauri"
-[[ -f icons/icon.icns ]] || nix develop .. -c cargo tauri icon icon.png
+repo=$(cd "$(dirname "$0")/.." && pwd)
+[[ -n "${SQUINT_DIR:-}" ]] || exec nix develop "$repo" -c "$0" "$@"
+cd "$repo/src-tauri"
+[[ -f icons/icon.icns ]] || cargo tauri icon icon.png
+
+# The server: the platform and shared components compiled, beside the part of Squint they import.
+server=resources/server
+rm -rf "$server"
+node "$repo/bin/build.mjs" "$server" "$repo" platform components
+rm "$server/node_modules/squint-cljs"
+mkdir -p "$server/node_modules/squint-cljs"
+cp -R "$SQUINT_DIR/package.json" "$SQUINT_DIR/core.js" "$SQUINT_DIR/string.js" "$SQUINT_DIR/src" "$server/node_modules/squint-cljs/"
+chmod -R u+w "$server"
+
+# Node: the official build of the version the dev shell runs, which links only to system libraries
+# (nix's links into the nix store). Kept beside the app's binary, named as Tauri expects, and not
+# just `node`, as where the app's binaries are on PATH it would stand in for the user's own.
+version=$(node --version)
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) platform=darwin-arm64 ;;
+  Darwin-x86_64) platform=darwin-x64 ;;
+  Linux-x86_64) platform=linux-x64 ;;
+  Linux-aarch64) platform=linux-arm64 ;;
+  *) echo "No Node build for $(uname -s) $(uname -m)" >&2; exit 1 ;;
+esac
+name=node-$version-$platform
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/project-graph/$name
+if [[ ! -x $cache/bin/node ]]; then
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL "https://nodejs.org/dist/$version/$name.tar.gz" -o "$tmp/$name.tar.gz"
+  curl -fsSL "https://nodejs.org/dist/$version/SHASUMS256.txt" | grep " $name.tar.gz\$" > "$tmp/sum"
+  (cd "$tmp" && shasum -a 256 -c sum)
+  mkdir -p "$cache"
+  tar -xzf "$tmp/$name.tar.gz" -C "$cache" --strip-components 1
+fi
+mkdir -p binaries
+rm -f binaries/node-*
+cp "$cache/bin/node" "binaries/project-graph-node-$(rustc -vV | sed -n 's/^host: //p')"
+
 case $(uname) in
-  Darwin) nix develop .. -c cargo tauri build --bundles app ;;
-  *) nix develop .. -c cargo tauri build ;;
+  Darwin)
+    cargo tauri build --bundles app
+    bundle=target/release/bundle/macos
+    ditto -c -k --keepParent "$bundle/ProjectGraph.app" "$bundle/ProjectGraph.zip"
+    echo "To send: $repo/src-tauri/$bundle/ProjectGraph.zip" ;;
+  *) cargo tauri build ;;
 esac

@@ -2,7 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::net::TcpStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::Mutex;
 use std::thread::sleep;
@@ -17,22 +17,36 @@ fn listening() -> bool {
     TcpStream::connect(("127.0.0.1", PORT)).is_ok()
 }
 
-/// Starts the server from this repo, through a login shell so nix is on PATH as in a terminal.
-/// Leaves one that is already running alone, and only ever stops the one it started.
-fn start_server() -> Option<Child> {
+/// Starts the server the app carries, with the Node beside its binary (named so it can't stand in
+/// for `node` where the app's binaries are on PATH), from `data`; or, in a build
+/// without one, from this repo through nix. Through a login shell either way, so the server and
+/// the sessions it opens find what's on PATH in a terminal. Leaves a server that is already
+/// running alone, and only ever stops the one it started.
+fn start_server(resources: Option<PathBuf>, data: PathBuf) -> Option<Child> {
     if listening() {
         return None;
     }
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-    let log = std::fs::File::options().create(true).append(true).open(repo.join("server.log")).ok()?;
-    Command::new(shell)
-        .args(["-lc", "exec nix run ."])
-        .current_dir(repo)
-        .stdout(log.try_clone().ok()?)
-        .stderr(log)
-        .spawn()
-        .ok()
+    let bundled = resources.map(|r| r.join("server")).filter(|s| s.exists());
+    let mut command = Command::new(shell);
+    let dir = match bundled {
+        Some(server) => {
+            let node = std::env::current_exe().ok()?.with_file_name("project-graph-node");
+            command
+                .args(["-lc", r#"exec "$0" "$@""#])
+                .arg(node)
+                .arg(server.join("platform").join("server.mjs"))
+                .env("SQUINT_DIR", server.join("node_modules").join("squint-cljs"));
+            std::fs::create_dir_all(&data).ok()?;
+            data
+        }
+        None => {
+            command.args(["-lc", "exec nix run ."]);
+            Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.to_path_buf()
+        }
+    };
+    let log = std::fs::File::options().create(true).append(true).open(dir.join("server.log")).ok()?;
+    command.current_dir(dir).stdout(log.try_clone().ok()?).stderr(log).spawn().ok()
 }
 
 fn wait_for(server: &mut Option<Child>) {
@@ -77,11 +91,8 @@ fn pinch_to_page(view: &webkit2gtk::WebView) {
 }
 
 fn main() {
-    let mut server = start_server();
-    wait_for(&mut server);
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(Mutex::new(server))
         .menu(|app| {
             let menu = Menu::default(app)?;
             let reload = MenuItem::with_id(app, "reload", "Reload", true, Some("CmdOrCtrl+R"))?;
@@ -101,6 +112,9 @@ fn main() {
             }
         })
         .setup(|app| {
+            let mut server = start_server(app.path().resource_dir().ok(), app.path().app_data_dir()?);
+            wait_for(&mut server);
+            app.manage(Mutex::new(server));
             let page = Url::parse(&format!("http://127.0.0.1:{PORT}/"))?;
             // Links to Linear, GitHub and Todoist open in the browser, not in this window.
             let browser = |url: &Url| {
@@ -115,18 +129,12 @@ fn main() {
                     NewWindowResponse::Deny
                 });
             // The page's header is the window's toolbar, as in other Mac apps: the traffic lights
-            // sit in it, its empty space drags the window, and the window behind it is glass:
-            // Liquid Glass from macOS 26, the title bar material before it.
+            // sit in it and its empty space drags the window.
             #[cfg(target_os = "macos")]
-            let builder = {
-                use tauri::window::{Effect, EffectsBuilder};
-                builder
-                    .title_bar_style(tauri::TitleBarStyle::Overlay)
-                    .hidden_title(true)
-                    .traffic_light_position(tauri::LogicalPosition::new(20.0, 24.0))
-                    .transparent(true)
-                    .effects(EffectsBuilder::new().effect(Effect::LiquidGlassRegular).effect(Effect::Titlebar).build())
-            };
+            let builder = builder
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .traffic_light_position(tauri::LogicalPosition::new(20.0, 24.0));
             #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
             let window = builder.build()?;
             #[cfg(target_os = "linux")]

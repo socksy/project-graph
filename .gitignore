@@ -7,3 +7,6 @@ server.log
 src-tauri/gen/
 mine/
 .DS_Store
+src-tauri/resources/
+src-tauri/binaries/
+result

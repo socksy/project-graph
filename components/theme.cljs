@@ -44,13 +44,10 @@ header,nav{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:
 .view-projects{order:-1;margin-right:auto}
 h1{font:700 22px/1.1 system-ui,sans-serif;margin:0;flex:1 1 16em}
 #find.none{border-color:var(--critical)}
-.mac-app,.mac-app body{background:transparent}
-.mac-app #slot-main{background:var(--canvas);min-height:calc(100vh - 52px)}
-.mac-app header{position:sticky;top:0;z-index:40;height:52px;flex-wrap:nowrap;gap:4px;padding:0 10px 0 84px;font:13px/1 -apple-system,system-ui,sans-serif;-webkit-user-select:none;user-select:none;background:light-dark(rgb(246 246 246/.72),rgb(42 42 42/.72));-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);border-bottom:1px solid light-dark(rgb(0 0 0/.1),rgb(0 0 0/.6))}
+.mac-app header{position:sticky;top:0;z-index:40;height:52px;flex-wrap:nowrap;gap:4px;padding:0 10px 0 84px;font:13px/1 -apple-system,system-ui,sans-serif;-webkit-user-select:none;user-select:none;background:color-mix(in oklch,var(--canvas) 72%,transparent);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);border-bottom:1px solid light-dark(rgb(0 0 0/.1),rgb(0 0 0/.6))}
 .mac-app header h1{font:600 15px/1 -apple-system,system-ui,sans-serif;flex:1 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mac-app header h1 a{color:inherit;text-decoration:none;cursor:default}
 .mac-app #find{all:revert;font:13px -apple-system,system-ui,sans-serif}
-.mac-app #slot-controls{background:var(--canvas)}
 .mac-app #find{width:13em}
 #find{font:inherit;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--node);color:var(--ink);width:11em}
 h1 a{color:inherit;text-decoration:none}h1 a:hover{text-decoration:underline}
@@ -105,14 +102,14 @@ details.lane summary{cursor:pointer}
 
 #slot-main.focus .edge,#slot-main.focus .head,#slot-main.focus .card{opacity:.2;transition:opacity .15s}#slot-main.focus .on{opacity:1}
 
-#pie{position:absolute;width:290px;height:290px;margin:-145px 0 0 -145px;opacity:0;transform:scale(.75);transition:opacity .1s,transform .1s ease-in;z-index:9;overflow:visible;pointer-events:none}
+#pie{position:absolute;top:0;left:0;width:290px;height:290px;margin:-145px 0 0 -145px;opacity:0;transform:scale(.75);transition:opacity .1s,transform .1s ease-in;z-index:9;overflow:visible;pointer-events:none}
 #pie.on{opacity:1;transform:none;pointer-events:auto;transition:none}
 #pie .w{fill:var(--node);stroke:var(--canvas);stroke-width:2}#pie .w.hi{fill:var(--ink)}#pie .w.off{fill:color-mix(in oklch,var(--node) 70%,var(--canvas))}
 #pie text{fill:var(--ink);font:600 13px Inter,system-ui,sans-serif;text-anchor:middle;dominant-baseline:middle}
 #pie text.sub{font-size:10.5px;font-weight:400;fill:var(--sub)}#pie text.hi{fill:var(--canvas)}#pie text.off{opacity:.4}
 #pie .hk{font-weight:800;fill:var(--hot);dominant-baseline:middle}#pie text.hi .hk{fill:inherit}
 #pie .hub{fill:var(--canvas);stroke:var(--line)}#pie .t{font-weight:700;font-size:12px}
-#ring{position:absolute;width:430px;height:430px;margin:-215px 0 0 -215px;--s:1;opacity:0;transform:scale(calc(var(--s)*.75));transition:opacity .1s,transform .1s ease-in;z-index:9;overflow:visible;pointer-events:none}
+#ring{position:absolute;top:0;left:0;width:430px;height:430px;margin:-215px 0 0 -215px;--s:1;opacity:0;transform:scale(calc(var(--s)*.75));transition:opacity .1s,transform .1s ease-in;z-index:9;overflow:visible;pointer-events:none}
 #ring.on{opacity:1;transform:scale(var(--s));pointer-events:auto;transition:none}
 #ring .w{fill:var(--node);stroke:var(--line);stroke-width:1}
 #ring .grp{fill:color-mix(in oklch,var(--ms) 75%,var(--node));stroke:var(--canvas);stroke-width:2}

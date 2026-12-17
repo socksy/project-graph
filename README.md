@@ -33,7 +33,11 @@ You can also keep keys in `secrets.edn` (see `secrets.edn.example`) or `$linear_
 
 `bb dev` (inside `nix develop`) serves from your checkout, and rebuilds and restarts the server whenever a `.cljs` file under `platform/`, `components/` or `mine/` changes. Open pages reload by themselves. The desktop app uses a server that's already running, so start `bb dev` first and the app shows the live one.
 
-`bb app` builds the desktop app with [Tauri](https://tauri.app) (`src-tauri/`). Opening it starts the server, unless one is already running, and quitting it stops it. Links open in your browser. On macOS the app lands in `src-tauri/target/release/bundle/macos/`.
+`bb app` builds the desktop app with [Tauri](https://tauri.app) (`src-tauri/`). It carries the compiled server and Node to run it, so it needs neither nix nor this checkout: you can send it to someone. Opening it starts that server, unless one is already running (such as `bb dev`), and quitting it stops it. Links open in your browser. On macOS the app lands in `src-tauri/target/release/bundle/macos/`, with `ProjectGraph.zip` beside it to send.
+
+With nix, `nix run git+ssh://git@github.com/socksy/project-graph#app` builds and opens the app, and `nix profile install …#app` keeps it (on macOS in `~/Applications/Nix Apps` or wherever your setup links nix's apps). Built on the machine that runs it, it opens straight away. `nix run git+ssh://git@github.com/socksy/project-graph -- --open` runs the server alone and opens it in your browser.
+
+The app isn't signed with an Apple Developer ID, so macOS stops it the first time it's opened after a download: open it, dismiss the warning, then choose Open Anyway in System Settings → Privacy & Security. A zip fetched with `curl` isn't marked as downloaded, so it opens straight away.
 
 ## How it works
 

@@ -189,6 +189,10 @@
 
         :else (do (.writeHead res 404) (.end res "Not found"))))))
 
+(defn- ^:async open-in-browser! [url]
+  (let [{:keys [execFile]} (js-await (js/import "node:child_process"))]
+    (execFile (if (= "darwin" js/process.platform) "open" "xdg-open") #js [url] (fn [_]))))
+
 (defn ^:async main []
   (let [cfg (js-await (load-config))
         components (js-await (js/Promise.all (map #(js/import (path/join build (str % ".mjs"))) (:components cfg))))
@@ -220,6 +224,9 @@
       (run-source! ctx c s (get seen (:name s))))
     (system/start-observers! sys :server ctx)
     (.listen (http/createServer (handler cfg sys token record! save-secret!)) (:port cfg) "127.0.0.1"
-             #(println (str "Project graph at http://127.0.0.1:" (:port cfg) "/")))))
+             (fn []
+               (let [url (str "http://127.0.0.1:" (:port cfg) "/")]
+                 (println (str "Project graph at " url))
+                 (when (.includes (.slice js/process.argv 2) "--open") (open-in-browser! url)))))))
 
 (main)
