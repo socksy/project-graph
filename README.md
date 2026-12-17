@@ -11,7 +11,7 @@ Click a ticket for the pie menu, or press `SPC` for the keyboard ring, where eac
 ![Click pie](docs/pie.png)
 ![Keyboard ring](docs/ring.png)
 
-`SPC SPC` or `:` lists every command by name:
+`SPC SPC`, `:` or `⌘⇧P` (`F1`, as in VS Code) lists every command by name:
 
 ![Command list](docs/commands.png)
 
@@ -23,7 +23,7 @@ Click a ticket for the pie menu, or press `SPC` for the keyboard ring, where eac
 nix run . -- --open
 ```
 
-Then press `SPC s`, or click Settings, and paste a Linear API key. Everything else is there too: which agent new sessions use, whether they open in Ghostty, kitty, iTerm2 or each agent's desktop app, where your repos are, and the Todoist key if you use it (Todoist stays off until it has one). Settings are kept with the app's other state in `~/.local/state/project-graph/`; API keys go in a file of their own there that only you can read, and are never sent to the page.
+Then take the short tour the page offers, or press `SPC s` (or click Settings) and paste a Linear API key. `SPC SPC tutorial` runs the tour again. Everything else is there too: which agent new sessions use, whether they open in Ghostty, kitty, iTerm2 or each agent's desktop app, where your repos are, and the Todoist key if you use it (Todoist stays off until it has one). Settings are kept with the app's other state in `~/.local/state/project-graph/`; API keys go in a file of their own there that only you can read, and are never sent to the page.
 
 `nix run .` brings node, Squint and the `gh` CLI; `nix develop` gives a shell with them and the Rust tools for the app. For GitHub, either run `gh auth login` once or paste a token into the settings. You also need Ghostty, kitty or iTerm2 for launching sessions (or the agents' desktop apps), and Claude Code, Codex or opencode. Sessions from each show up when it has any (`~/.claude/projects`, `$CODEX_HOME/sessions`, opencode's database); each can be turned off in the settings. A desktop app that can't be handed a prompt, as Claude's and Codex's can't yet, gets it on your clipboard to paste.
 

@@ -51,11 +51,18 @@
 (def go-menu [{:key "g" :cmd "goto-first-ticket" :name "first"} {:key "i" :cmd "open-todoist-inbox" :name "inbox"}])
 (def rings {"SPC" spc-menu "g" go-menu})
 
+(defn- mac? [] (some-> js/globalThis.navigator .-platform (.includes "Mac")))
+
+;; ⌘⇧P and F1 open the command list as they do VS Code's command palette.
+(defn- palette-shortcut? [e]
+  (or (= "F1" (.-key e))
+      (and (.-shiftKey e) (= "p" (.toLowerCase (.-key e))) (if (mac?) (.-metaKey e) (.-ctrlKey e)))))
+
 (def bindings
   [["h" "move-left"] ["j" "move-down"] ["k" "move-up"] ["l" "move-right"] ["g" "open-go-ring"] ["G" "goto-last-ticket"]
    ["RET" "open-click-menu"] ["/" "search-tickets"] ["n" "search-next"] ["p" "search-previous"] ["N" "search-previous"]
    ["SPC" "open-command-ring"] ["SPC SPC" "execute-command"] [":" "execute-command"] ["K" "toggle-description"] ["` `" "jump-back"]
-   ["?" "describe-bindings"]])
+   ["?" "describe-bindings"] [(if (mac?) "⌘⇧P" "C-S-p") "execute-command"] ["F1" "execute-command"]])
 
 (defn- label [v t] (if (fn? v) (v t) v))
 
@@ -691,6 +698,8 @@
     (cond
       (and (.-metaKey e) (= "g" (.toLowerCase (.-key e))) (seq (search-words)))
       (do (.preventDefault e) (next-match! (if (.-shiftKey e) -1 1)))
+      (palette-shortcut? e)
+      (do (.preventDefault e) (run! "execute-command" (focused-ticket)))
       ;; Handled here, so a fullscreen app window doesn't also take Esc as "leave fullscreen".
       (or (= "Escape" (.-key e)) (and (.-ctrlKey e) (= "g" (.-key e))))
       (do (.preventDefault e)

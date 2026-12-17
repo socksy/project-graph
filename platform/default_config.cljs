@@ -10,4 +10,4 @@
    :components ["components/theme" "components/tickets" "components/linear" "components/github"
                 "components/agents" "components/claude" "components/codex" "components/opencode" "components/todoist"
                 "components/sources" "components/folds" "components/progress" "components/board"
-                "components/menus" "components/zoom" "components/settings"]})
+                "components/menus" "components/zoom" "components/settings" "components/tutorial"]})
