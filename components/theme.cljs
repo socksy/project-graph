@@ -129,7 +129,7 @@ details.lane summary{cursor:pointer}
 #list button.drop{flex:none;width:36px;align-items:center;justify-content:center;font-size:18px;color:var(--sub);opacity:0}
 #list .row:hover button.drop,#list .row:focus-within button.drop{opacity:1}#list button.drop:hover{color:var(--ink)}
 #list .hint{margin:4px 10px 2px;color:var(--sub);font:12px Inter,system-ui,sans-serif}
-#keys{position:fixed;left:14px;bottom:10px;z-index:12;display:flex;align-items:baseline;gap:6px;color:var(--sub);font:14px/1.2 Inter,system-ui,sans-serif;text-shadow:0 0 4px var(--canvas),0 0 2px var(--canvas);pointer-events:none;transition:opacity .3s}
+#keys{position:fixed;left:14px;bottom:10px;z-index:12;display:flex;align-items:baseline;gap:6px;color:var(--sub);font:14px/1.2 Inter,system-ui,sans-serif;padding:3px 8px;border-radius:6px;background:color-mix(in oklch,var(--canvas) 70%,transparent);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);pointer-events:none;transition:opacity .3s}
 #keys kbd{font:600 14px ui-monospace,Menlo,monospace;color:var(--ink)}
 #keys.fading{opacity:0}#keys .bad{color:light-dark(#b3261e,#ff7a70)}
 #whichkey:not([hidden])~#keys{display:none}
