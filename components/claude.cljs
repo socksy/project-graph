@@ -54,6 +54,13 @@
                                     (scan (.basename path % ".jsonl") text))
                                  days))))
 
+(defn- in-terminal
+  "--desktop refuses to run with its output redirected, so script(1) gives it a terminal. script
+  in turn needs a stdin it can query, which a launcher's pipe isn't. The desktop app only exists
+  on macOS, whose script takes this form."
+  [argv]
+  (into ["sh" "-c" "exec script -q /dev/null \"$@\" </dev/null" "sh"] argv))
+
 (def agent
   {:id "claude"
    :skills-cli-id "claude-code"
@@ -68,8 +75,8 @@
                        prompt (conj prompt))}))
    :resume (fn [id] {:argv ["claude" "--resume" id]})
    ;; --desktop takes no prompt yet.
-   :app {:resume (fn [id] {:argv ["claude" "--desktop" "--resume" id]})
-         :start (fn [_] {:argv ["claude" "--desktop"]})}})
+   :app {:resume (fn [id] {:argv (in-terminal ["claude" "--desktop" "--resume" id])})
+         :start (fn [_] {:argv (in-terminal ["claude" "--desktop"])})}})
 
 (def component
   {:name "claude"

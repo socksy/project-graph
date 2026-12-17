@@ -67,7 +67,7 @@
                     (assert/deepEqual (agents/launch-argv (assoc env :mac? false) ((get-in codex/agent [:app :start]) {:dir "/a b"}))
                                       ["xdg-open" "codex://threads/new?path=%2Fa%20b"])
                     (assert/deepEqual (agents/launch-argv env (assoc ((get-in claude/agent [:app :resume]) "s1") :dir "/repo"))
-                                      (into (vec (take 5 inner)) ["claude" "--desktop" "--resume" "s1"]))))))
+                                      (into (vec (take 5 inner)) ["sh" "-c" "exec script -q /dev/null \"$@\" </dev/null" "sh" "claude" "--desktop" "--resume" "s1"]))))))
     (js-await (check "opencode's app is given the prompt, so it needs no clipboard; Claude's and Codex's apps aren't"
            (fn [] (let [p ((get-in opencode/agent [:app :start]) {:dir "/repo" :prompt "Work on X-1: fix it"})]
                     (assert/equal (:url p) "opencode://new-session?directory=%2Frepo&prompt=Work+on+X-1%3A+fix+it")
