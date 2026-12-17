@@ -96,4 +96,64 @@
                           [["P1" "org/monorepo"] ["P2" "org/monorepo"] ["P3" "org/monorepo"] ["P4" "org/infrastructure"]]))
      (assert/equal (t/most-used-repo (fn [find clauses] (d/q x find clauses))) "org/monorepo")))
 
+(defn- keys-of [ts] (mapv :key ts))
+
+(check "tickets sharing a parent form a family; a lone child stays with the rest"
+  #(let [m (board ["m1"] []
+                  (ticket "T-1" :parent "P-1" :mine? false) (ticket "T-2" :parent "P-1" :mine? false)
+                  (ticket "T-3" :parent "P-2") (ticket "T-4"))
+         {:keys [families rest]} (t/families (vals (:nodes m)))]
+     (assert/deepEqual (mapv (fn [f] [(:parent f) (some? (:head f)) (keys-of (:kids f))]) families) [["P-1" false ["T-1" "T-2"]]])
+     (assert/deepEqual (keys-of rest) ["T-3" "T-4"])))
+
+(check "a parent among the same tickets heads its family instead of standing in the rest"
+  #(let [m (board ["m1"] [] (ticket "P-1") (ticket "T-1" :parent "P-1") (ticket "T-2" :parent "P-1") (ticket "T-3"))
+         {:keys [families rest]} (t/families (vals (:nodes m)))]
+     (assert/equal (:key (:head (first families))) "P-1")
+     (assert/deepEqual (keys-of rest) ["T-3"])))
+
+(check "families with yours come first; within one, next, then yours, then others', then nobody's"
+  #(let [m (board ["m1"] []
+                  (ticket "T-1" :parent "P-1" :mine? false) (ticket "T-2" :parent "P-1" :mine? false)
+                  (ticket "T-3" :parent "P-2" :mine? false :owner nil) (ticket "T-4" :parent "P-2" :mine? false :owner "kim")
+                  (ticket "T-5" :parent "P-2") (ticket "T-6" :parent "P-2" :next? true))
+         {:keys [families]} (t/families (vals (:nodes m)))]
+     (assert/deepEqual (mapv (fn [f] [(:parent f) (keys-of (:kids f))]) families)
+                       [["P-2" ["T-6" "T-5" "T-4" "T-3"]] ["P-1" ["T-1" "T-2"]]])))
+
+(defn- bold [runs] (vec (keep (fn [[s em?]] (when em? (.trim s))) runs)))
+
+(check "a title's own words and its verb are bold, and a short word between two bold ones joins them"
+  #(let [common (t/common-words (concat ["Sync Engine runs" "Sync Engine bundles" "Sync Engine notes"]
+                                        ["Check Sync Engine formatting with prettier in CI"]))]
+     (assert/deepEqual (bold (t/emphasis common "Check Sync Engine formatting with prettier in CI"))
+                       ["Check" "formatting with prettier in CI"])))
+
+(check "the verb after is or are is bold in a title that states a bug"
+  #(assert/deepEqual (bold (t/emphasis #{"lines"} "Log lines are dropped for a run"))
+                     ["Log" "dropped" "run"]))
+
+(check "a verb is bold even when it's a common word"
+  #(assert/deepEqual (bold (t/emphasis #{"run" "logs"} "Run logs through the runner")) ["Run" "through the runner"]))
+
+(check "emphasis keeps every character of the title"
+  #(let [title "A dead runner's instance record stays  healthy"]
+     (assert/equal (apply str (map first (t/emphasis #{} title))) title)))
+
+(check "a glyph is a mirrored 3 by 3 pattern, never empty, and the same for the same key"
+  #(let [g (t/glyph "ABC-2919")]
+     (assert/equal (count g) 9)
+     (assert/ok (some true? g))
+     (assert/deepEqual (mapv (fn [i] (nth g i)) [0 3 6]) (mapv (fn [i] (nth g i)) [2 5 8]))
+     (assert/deepEqual g (t/glyph "ABC-2919"))
+     (assert/notDeepEqual (mapv t/glyph ["ABC-2918" "ABC-2919" "ABC-2920" "ABC-2921"]) (repeat 4 g))))
+
+(check "a ticket's related tickets: its parent, those sharing it, its children, its blockers and what it blocks"
+  #(let [m (board ["m1"] [["T-9" "T-2"] ["T-2" "T-8"]]
+                  (ticket "P-1") (ticket "T-2" :parent "P-1") (ticket "T-3" :parent "P-1") (ticket "T-1" :parent "P-1")
+                  (ticket "C-1" :parent "T-2") (ticket "T-8") (ticket "T-9"))]
+     (assert/deepEqual (t/related m "T-2")
+                       [["Parent" ["P-1"]] ["Siblings" ["T-1" "T-3"]] ["Children" ["C-1"]] ["Blocked by" ["T-9"]] ["Blocks" ["T-8"]]])
+     (assert/deepEqual (t/related m "T-8") [["Blocked by" ["T-2"]]])))
+
 (when (pos? @failures) (js/process.exit 1))

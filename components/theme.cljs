@@ -84,7 +84,7 @@ nav button{cursor:pointer}button:focus-visible,select:focus-visible{outline:3px 
 
 .mine{--bg:color-mix(in oklch,var(--mine) 24%,var(--node));--edge:var(--mine);--key:var(--mine-ink)}
 .theirs{--bg:color-mix(in oklch,var(--theirs) 26%,var(--node));--edge:var(--theirs);--key:var(--theirs-ink)}
-.unassigned{--bg:var(--canvas);--edge:var(--sub);--key:var(--sub)}
+.unassigned{--bg:var(--canvas);--edge:var(--line);--key:var(--sub)}
 .st-done{opacity:.55}
 
 .lane{margin:0 0 12px}
@@ -97,7 +97,6 @@ details.lane summary{cursor:pointer}
 .card .title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .card small{color:var(--sub);font-size:11px}
 .card small.blocked{color:var(--hot);font-weight:600}
-.card.unassigned{border-style:dashed}
 .card.rr small{color:var(--hot);font-weight:600}
 .card.focused{outline:3px solid var(--hot);outline-offset:2px}
 
@@ -111,8 +110,8 @@ details.lane summary{cursor:pointer}
 #pie text.sub{font-size:10.5px;font-weight:400;fill:var(--sub)}#pie text.hi{fill:var(--canvas)}#pie text.off{opacity:.4}
 #pie .hk{font-weight:800;fill:var(--hot);dominant-baseline:middle}#pie text.hi .hk{fill:inherit}
 #pie .hub{fill:var(--canvas);stroke:var(--line)}#pie .t{font-weight:700;font-size:12px}
-#ring{position:absolute;top:0;left:0;width:430px;height:430px;margin:-215px 0 0 -215px;--s:1;opacity:0;transform:scale(calc(var(--s)*.75));transition:opacity .1s,transform .1s ease-in;z-index:9;overflow:visible;pointer-events:none}
-#ring.on{opacity:1;transform:scale(var(--s));pointer-events:auto;transition:none}
+#ring{position:absolute;top:0;left:0;--s:1;width:calc(430px*var(--s));height:calc(430px*var(--s));margin:calc(-215px*var(--s)) 0 0 calc(-215px*var(--s));opacity:0;transform:translateY(8px);transition:opacity .1s,transform .1s ease-in;z-index:9;overflow:visible;pointer-events:none;filter:drop-shadow(0 calc(8px*var(--s)) calc(10px*var(--s)) rgb(0 0 0/.25))}
+#ring.on{opacity:1;transform:none;pointer-events:auto;transition:none}
 #ring .w{fill:var(--node);stroke:var(--line);stroke-width:1}
 #ring .grp{fill:color-mix(in oklch,var(--ms) 75%,var(--node));stroke:var(--canvas);stroke-width:2}
 #ring .w.hi{fill:color-mix(in oklch,var(--mine) 22%,var(--node))}#ring .grp.on{fill:var(--ink)}
@@ -123,7 +122,7 @@ details.lane summary{cursor:pointer}
 #ring .hub{fill:var(--canvas);stroke:var(--line)}#ring text.t{font-weight:700;font-size:12px;fill:var(--mine-ink)}
 #list{position:absolute;z-index:10;background:var(--node);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:6px;width:min(420px,calc(100vw - 16px));max-height:min(480px,calc(100vh - 16px));overflow-y:auto;box-shadow:0 10px 30px rgb(0 0 0/.25)}
 #list button{display:flex;flex-direction:column;width:100%;text-align:left;font:14px/1.3 Inter,system-ui,sans-serif;min-height:44px;padding:6px 10px;border:0;border-radius:6px;background:none;color:inherit;cursor:pointer}
-#list button b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#list button small{color:var(--sub);font-size:12px}
+#list h6{margin:10px 10px 4px;padding-top:8px;border-top:1px solid var(--line);font:700 12px/1.2 system-ui,sans-serif;color:var(--ink)}#list h6:first-child{margin-top:2px;padding-top:0;border-top:0}#list button b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#list button small{color:var(--sub);font-size:12px}
 #list button:hover,#list button:focus-visible{background:color-mix(in oklch,var(--review) 25%,transparent)}
 #list .row{display:flex;align-items:stretch}#list .row button:first-child{flex:1;min-width:0}
 #list button.drop{flex:none;width:36px;align-items:center;justify-content:center;font-size:18px;color:var(--sub);opacity:0}

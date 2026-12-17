@@ -72,8 +72,8 @@
           (and (= "done" state) (contains? #{"open" "draft"} (:state pr))) "ticket done, PR still open")))
 
 (defn model
-  "Tickets, PRs waiting on your review, blocking edges and milestones, from the watched relations,
-  in the shape the views use. now is epoch ms."
+  "Tickets, PRs waiting on your review, blocking edges, milestones and the words common to their
+  titles, from the watched relations, in the shape the views use. now is epoch ms."
   [rows now]
   (let [[[pid pname purl started target]] (get rows "project-row")
         prs (into {} (map (fn [[u number title state checks created merged closed head author repo]]
@@ -126,7 +126,8 @@
     {:project {:id pid :name pname :url purl :started started :target target}
      :clusters (vec (filter #(contains? used (:id %)) clusters))
      :nodes nodes
-     :edges edges}))
+     :edges edges
+     :common (common-words (map :title (vals nodes)))}))
 
 ;; Lists of tickets
 
@@ -223,6 +224,95 @@
     (->> linked
          (reduce (fn [gs {:keys [key]}] (if (some #(contains? % key) gs) gs (conj gs (reach key)))) [])
          (mapv (fn [g] (vec (filter #(contains? g (:key %)) linked)))))))
+
+(defn- key-num [k] (js/parseInt (or (second (re-find #"-(\d+)$" k)) 0)))
+
+(defn interest
+  "How much a ticket asks for your attention, lowest first: to work on next, yours, someone
+  else's, nobody's."
+  [{:keys [next? mine? owner]}]
+  (cond next? 0 mine? 1 owner 2 :else 3))
+
+(defn families
+  "Tickets split into families, two or more sharing a parent, and the rest. A parent among the
+  tickets heads its family, as :head, and leaves the rest. Families with the tickets that most ask
+  for attention come first, and in a family and the rest, so do those tickets."
+  [tickets]
+  (let [order (fn [ts] (vec (sort-by (juxt interest (comp key-num :key)) ts)))
+        kids (into {} (filter (fn [[_ ks]] (> (count ks) 1)) (group-by :parent (filter :parent tickets))))
+        heads (into {} (keep (fn [n] (when (contains? kids (:key n)) [(:key n) n])) tickets))]
+    {:families (->> kids
+                    (map (fn [[p ks]] {:parent p :head (get heads p) :kids (order ks)}))
+                    (sort-by (fn [f] [(interest (first (:kids f))) (key-num (:parent f))]))
+                    vec)
+     :rest (order (remove #(or (contains? kids (:parent %)) (contains? heads (:key %))) tickets))}))
+
+(defn related
+  "The tickets related to k, as [label keys] groups in this order, leaving out empty ones: its
+  parent, its siblings (the tickets sharing its parent), its children, the tickets blocking it and
+  those it blocks."
+  [{:keys [nodes edges]} k]
+  (let [p (get-in nodes [k :parent])
+        in-order (fn [ks] (vec (sort-by key-num ks)))
+        kids (fn [x] (in-order (keep #(when (and x (= x (:parent %))) (:key %)) (vals nodes))))]
+    (vec (filter #(seq (second %))
+                 [["Parent" (if p [p] [])]
+                  ["Siblings" (vec (remove #(= k %) (kids p)))]
+                  ["Children" (kids k)]
+                  ["Blocked by" (in-order (keep (fn [[a b]] (when (= b k) a)) edges))]
+                  ["Blocks" (in-order (keep (fn [[a b]] (when (= a k) b)) edges))]]))))
+
+;; Titles
+
+(def ^:private stopwords
+  (set (.split "a an the of for and or to with in on at by from into its it is are was were be been not no as that this whose than" " ")))
+
+(def ^:private before-verb #{"is" "are" "was" "were" "be" "been"})
+
+(defn- word [s] (.replace (.toLowerCase s) (js/RegExp. "[^a-z0-9']" "g") ""))
+
+(defn common-words
+  "Words in so many of the titles that they don't tell one ticket from another: in at least
+  three, and in at least one in 25."
+  [titles]
+  (let [n (count titles)
+        seen (frequencies (mapcat (fn [t] (distinct (map word (.split t (js/RegExp. "\\s+"))))) titles))]
+    (set (keep (fn [[w c]] (when (and (seq w) (>= c (max 3 (* 0.04 n)))) w)) seen))))
+
+(defn emphasis
+  "A title as runs of [text bold?]. Bold are its verb (its first word, or the word after is or
+  are) and words not in common, and a short word between two bold ones, so a phrase reads as one."
+  [common title]
+  (let [parts (vec (.split title (js/RegExp. "(\\s+)")))
+        ws (vec (keep-indexed (fn [i p] (when (even? i) p)) parts))
+        plain? (fn [w] (let [k (word w)] (or (empty? k) (contains? stopwords k) (contains? common k))))
+        verb? (fn [i] (let [k (word (nth ws i))]
+                        (and (seq k) (not (contains? stopwords k))
+                             (or (zero? i) (contains? before-verb (word (nth ws (dec i))))))))
+        own (vec (map-indexed (fn [i w] (or (verb? i) (not (plain? w)))) ws))
+        bold (vec (map-indexed (fn [i b] (or b (and (contains? stopwords (word (nth ws i))) (get own (dec i)) (get own (inc i)))))
+                               own))
+        tokens (map-indexed (fn [i p] [p (if (even? i) (get bold (/ i 2)) (and (get bold (/ (dec i) 2)) (get bold (/ (inc i) 2))))]) parts)]
+    (reduce (fn [runs [s b]]
+              (if (and (seq runs) (= b (second (peek runs))))
+                (conj (pop runs) [(str (first (peek runs)) s) b])
+                (conj runs [s b])))
+            [] (remove #(empty? (first %)) tokens))))
+
+(defn- hash-of [s] (reduce (fn [h c] (bit-or 0 (+ (* h 31) (.charCodeAt c 0)))) 7 (str s)))
+
+(defn glyph
+  "A key as a 3 by 3 pattern, row by row, mirrored left to right and never empty, so a ticket can
+  be told apart by its shape."
+  [k]
+  (let [h (js/Math.abs (hash-of k))
+        bits (mapv (fn [i] (= 1 (bit-and (unsigned-bit-shift-right h (+ 3 i)) 1))) (range 6))
+        cells (vec (for [r (range 3) c (range 3)] (nth bits (+ (* 2 r) (if (= c 1) 1 0)))))]
+    (if (some true? cells) cells (assoc cells 4 true))))
+
+(defn hue
+  "A hue, 0 to 359, for a key."
+  [k] (mod (js/Math.abs (hash-of k)) 360))
 
 ;; Progress
 

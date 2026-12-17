@@ -1,4 +1,4 @@
-;; Menus and keys: a pie menu round a clicked ticket, keyboard rings (SPC, g) whose letters sit
+;; Menus and keys: a pie menu round a clicked ticket, keyboard rings (SPC, g, z) whose letters sit
 ;; where they are on a QWERTY keyboard, every command by name (SPC SPC or :), hjkl to move between
 ;; tickets, / to search, K for a ticket's description, and an echo of the keys typed. The
 ;; commands come from the components; this one says where each goes and carries out their effects.
@@ -45,11 +45,15 @@
               {:key "r" :cmd "refresh-project" :name "refresh" :sub "reload"}]}
    ;; A top-level entry with cmd instead of actions is a command of its own.
    {:key "m" :cmd "goto-mine" :name "mine"}
-   {:key "t" :name "toggle" :actions [{:key "t" :cmd "toggle-theme" :name "theme" :sub "light / dark"}]}])
+   {:key "t" :name "toggle" :actions [{:key "t" :cmd "toggle-theme" :name "theme" :sub "light / dark"}]}
+   {:key "r" :cmd "show-related" :name "related"}])
 
 ;; g opens a ring of its own, of commands only.
-(def go-menu [{:key "g" :cmd "goto-first-ticket" :name "first"} {:key "i" :cmd "open-todoist-inbox" :name "inbox"}])
-(def rings {"SPC" spc-menu "g" go-menu})
+(def go-menu [{:key "g" :cmd "goto-first-ticket" :name "first"} {:key "i" :cmd "open-todoist-inbox" :name "inbox"}
+              {:key "p" :cmd "goto-parent" :name "parent"} {:key "r" :cmd "show-related" :name "related"}])
+(def fold-menu [{:key "a" :cmd "toggle-fold" :name "toggle"} {:key "o" :cmd "open-fold" :name "open"} {:key "c" :cmd "close-fold" :name "close"}
+                {:key "r" :cmd "open-all-folds" :name "open all"} {:key "m" :cmd "close-all-folds" :name "fold all"}])
+(def rings {"SPC" spc-menu "g" go-menu "z" fold-menu})
 
 (defn- mac? [] (some-> js/globalThis.navigator .-platform (.includes "Mac")))
 
@@ -59,7 +63,7 @@
       (and (.-shiftKey e) (= "p" (.toLowerCase (.-key e))) (if (mac?) (.-metaKey e) (.-ctrlKey e)))))
 
 (def bindings
-  [["h" "move-left"] ["j" "move-down"] ["k" "move-up"] ["l" "move-right"] ["g" "open-go-ring"] ["G" "goto-last-ticket"]
+  [["h" "move-left"] ["j" "move-down"] ["k" "move-up"] ["l" "move-right"] ["g" "open-go-ring"] ["G" "goto-last-ticket"] ["z" "open-fold-ring"]
    ["RET" "open-click-menu"] ["/" "search-tickets"] ["n" "search-next"] ["p" "search-previous"] ["N" "search-previous"]
    ["SPC" "open-command-ring"] ["SPC SPC" "execute-command"] [":" "execute-command"] ["K" "toggle-description"] ["` `" "jump-back"]
    ["?" "describe-bindings"] [(if (mac?) "⌘⇧P" "C-S-p") "execute-command"] ["F1" "execute-command"]])
@@ -234,7 +238,20 @@
   [card]
   (when (.matches card ".stub")
     (first (filter #(= (key-of %) (key-of card))
-                   (js/document.querySelectorAll "#slot-main .view-milestones .card:not(.stub)")))))
+                   (js/document.querySelectorAll "#slot-main .view-milestones .card:not(.stub):not(.copy)")))))
+
+(defn- home-card
+  "A ticket's own card: in its milestone, else wherever it is drawn but as a stub or a copy."
+  [k]
+  (let [own (filter #(and (= k (key-of %)) (not (.matches % ".stub,.copy"))) (cards))]
+    (or (first (filter #(.closest % ".view-milestones") own)) (first own))))
+
+(declare jump!)
+
+(defn- jump-home!
+  "To k's own card, from the card from, or says it isn't on this page."
+  [from k]
+  (if-let [h (home-card k)] (jump! (or from h) h) (toast (str k " isn't on this page"))))
 
 (defn- jump! [card home]
   (swap! env update :jumps (fnil conj []) {:card card :key (key-of card) :x js/scrollX :y js/scrollY})
@@ -288,6 +305,89 @@
             best (first (sort-by score (if (seq lined) lined cands)))]
         (focus-ticket! (:el best))))))
 
+(defn- family-head [fam] (.querySelector fam ":scope > .card"))
+
+(defn- keep-in-place!
+  "After a redraw, the card that had focus id id, found again, back at top on screen and focused."
+  [id top]
+  (when-let [h (js/document.querySelector (str "[data-focus-id=\"" id "\"]"))]
+    (js/scrollBy 0 (- (.-top (.getBoundingClientRect h)) top))
+    (.focus h #js {:preventScroll true})))
+
+(defn- folded-height
+  "How tall a family would be folded at width w, measured on a hidden copy."
+  [fam w]
+  (let [ghost (.cloneNode fam true)]
+    (.removeAttribute (.querySelector ghost ":scope > details") "open")
+    (set! (.. ghost -style -cssText) (str "position:absolute;visibility:hidden;width:" w "px"))
+    (.append (.-parentElement fam) ghost)
+    (let [h (.-height (.getBoundingClientRect ghost))] (.remove ghost) h)))
+
+(defn- fold!
+  "Opens or closes the family a ticket is in or heads, as vim's za, zo and zc do: open? true or
+  false, or nil to toggle. The frame grows from the parent's card, its children sliding and
+  fading out from under it, or shrinks back to it as they slide and fade under it, so the open
+  and folded family read as one thing. The parent's card keeps the focus and its place on screen."
+  [card open?]
+  (if-let [fam (.closest card ".family")]
+    (let [d (.querySelector fam ":scope > details")
+          id (.getAttribute d "data-fold")
+          head (family-head fam)
+          now (if (nil? open?) (not (.-open d)) open?)
+          ;; Recording the fact redraws the view on the next frame, with new elements, so the
+          ;; opening is animated on those, found again by their ids, before that frame is drawn.
+          record! (fn [] ((:record! (:ctx @env)) [{:e id :a "fold/open" :v now}]))
+          settle (let [head-id (.getAttribute head "data-focus-id") top (.-top (.getBoundingClientRect head))]
+                   #(keep-in-place! head-id top))
+          from (.getBoundingClientRect fam)
+          px (fn [n] (str n "px"))
+          size (fn [w h] #js {:flexBasis (px w) :height (px h)})
+          pin! (fn [kids] (set! (.. kids -style -width) (px (.-width (.getBoundingClientRect kids)))))
+          shown #js {:opacity 1 :transform "none"}
+          under #js {:opacity 0 :transform "translateY(-12px)"}
+          timing #js {:duration 180 :easing "cubic-bezier(.2,0,0,1)"}
+          held (js/Object.assign #js {:fill "forwards"} timing)]
+      (cond
+        (= now (.-open d)) (settle)
+        (calm?) (do (record!) (js/requestAnimationFrame settle))
+        now (do (record!)
+                (js/requestAnimationFrame
+                 (fn []
+                   (settle)
+                   (when-let [f (some-> (js/document.querySelector (str "[data-fold=\"" id "\"]")) (.closest ".family"))]
+                     (let [to (.getBoundingClientRect f)
+                           kids (.querySelector f ":scope > details > .cards")]
+                       ;; The children keep their final places while the frame grows over them.
+                       (pin! kids)
+                       (-> (.animate f #js [(size (.-width from) (.-height from)) (size (.-width to) (.-height to))] timing)
+                           .-finished (.then #(set! (.. kids -style -width) "")))
+                       (.animate kids #js [under shown] timing))))))
+        :else (let [w (min 270 (.-width from))
+                    h (folded-height fam w)
+                    kids (.querySelector d ":scope > .cards")]
+                ;; The children keep their places and slide under the parent as the frame closes over them.
+                (pin! kids)
+                (.animate kids #js [shown under] held)
+                (-> (.animate fam #js [(size (.-width from) (.-height from)) (size w h)] held)
+                    .-finished
+                    (.then (fn [] (record!) (js/requestAnimationFrame settle)))))))
+    (toast "Only tickets that share a parent fold")))
+
+(defn- fold-all!
+  "Opens or closes every family on the page, as vim's zr and zm do. The selected ticket, or its
+  parent when its family closes, keeps the focus and its place on screen."
+  [open?]
+  (let [c (current)
+        anchor (if-let [fam (and c (not open?) (.closest c ".family"))] (family-head fam) c)
+        id (some-> anchor (.getAttribute "data-focus-id"))
+        top (some-> anchor .getBoundingClientRect .-top)
+        changes (vec (for [d (js/Array.from (js/document.querySelectorAll ".family > details")) :when (not= open? (.-open d))]
+                       {:e (.getAttribute d "data-fold") :a "fold/open" :v open?}))]
+    (if (empty? changes)
+      (toast (if open? "Every family is open" "Every family is folded"))
+      (do ((:record! (:ctx @env)) changes)
+          (when id (js/requestAnimationFrame #(keep-in-place! id top)))))))
+
 ;; Search: every word typed must appear in a ticket's key, title or description
 
 (defn- search-words [] (filter seq (.split (.toLowerCase (.-value (el "find"))) (js/RegExp. "\\s+"))))
@@ -311,7 +411,8 @@
       (show-matches!)
       (doseq [c (cards)] (when (matches? (key-of c) words) (some-> (.closest c "details:not([open])") (.setAttribute "open" ""))))
       ;; One stop per ticket: its place in a milestone, or the Mine strip when that's the only place it is.
-      (let [hits (filter #(and (not (.contains (.-classList %) "stub")) (matches? (key-of %) words)) (navigable))
+      ;; A copy of a parent's card over its family is never a stop, as the parent has its own place.
+      (let [hits (filter #(and (not (.matches % ".stub,.copy")) (matches? (key-of %) words)) (navigable))
             outside (set (map key-of (remove #(.closest % ".yours") hits)))
             stops (vec (filter #(or (not (.closest % ".yours")) (not (contains? outside (key-of %)))) hits))]
         (if (empty? stops)
@@ -366,7 +467,7 @@
   (str (apply str (for [g menu :let [on (= group (:key g)) c (get angles (:key g))
                                        cls (cond on " on" (and (:cmd g) (not (applies? (:cmd g) tk))) " off" :else "")
                                        [x y] (spot angles (:key g) 86)]]
-                    (str "<path class=\"w grp" cls "\" d=\"" (arc (first INNER) (second INNER) (+ (- c (/ GROUP-GAP 2)) 1) (- (+ c (/ GROUP-GAP 2)) 1)) "\"/>"
+                    (str "<path class=\"w grp" cls "\" d=\"" (arc (first INNER) (second INNER) (+ (- c (/ GROUP-GAP 2)) 3) (- (+ c (/ GROUP-GAP 2)) 3)) "\"/>"
                          "<text class=\"k" cls "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (- y 6) 1) "\">" (:key g) "</text>"
                          "<text class=\"" cls "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (+ y 10) 1) "\">" (esc (:name g)) "</text>")))
        (apply str (for [a (:actions (first (filter #(= group (:key %)) menu)))
@@ -376,7 +477,7 @@
                          "<text class=\"k" (if (= cls " hi") "" cls) "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (- y 14) 1) "\">" (:key a) "</text>"
                          "<text class=\"" (if (= cls " hi") "" cls) "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (+ y 2) 1) "\">" (esc (label (:name a) tk)) "</text>"
                          "<text class=\"s" (if (= cls " off") cls "") "\" x=\"" (.toFixed x 1) "\" y=\"" (.toFixed (+ y 16) 1) "\">" (esc (or (label (:sub a) tk) "")) "</text>")))
-       "<circle class=\"hub\" r=\"" (- HUB 4) "\"/><text class=\"t\" y=\"-6\">" (esc (if tk (t/heading tk) "project")) "</text>"
+       "<circle class=\"hub\" r=\"" (- (first INNER) 7) "\"/><text class=\"t\" y=\"-6\">" (esc (if tk (t/heading tk) "project")) "</text>"
        "<text class=\"s\" y=\"10\">" (if tk (n-sessions (count (:sessions tk))) "no ticket") "</text>")))
 
 (defn- when-text [s]
@@ -392,6 +493,16 @@
   (let [k (when-not (and (= "ring" (:mode ui)) (not (:visible ui))) (:key ui))]
     (if (and (nil? k) (seq (search-words))) (show-matches!) (highlight! k))))
 
+(defn- place-list!
+  "The list where it was asked for, kept on screen, with its chosen row, else its first, focused.
+  An empty list closes."
+  [lst ui]
+  (let [r (.getBoundingClientRect lst)]
+    (set! (.. lst -style -left) (str (max (+ js/scrollX 8) (min (- (:click-x ui) 24) (- (+ js/scrollX js/innerWidth) (.-width r) 8))) "px"))
+    (set! (.. lst -style -top) (str (max (+ js/scrollY 8) (min (- (:click-y ui) 24) (- (+ js/scrollY js/innerHeight) (.-height r) 8))) "px")))
+  (let [bs (.querySelectorAll lst "button:not(.drop)")]
+    (if (zero? (.-length bs)) (idle!) (.focus (or (aget bs (min (or (:sel ui) 0) (dec (.-length bs)))) (aget bs 0))))))
+
 (defn- show!
   "The menus as they should be for a state value."
   [next]
@@ -400,7 +511,7 @@
     (let [ui next tk (ticket (:key ui)) pie (el "pie") ring (el "ring") lst (el "list") palette (el "palette")]
       (.toggle (.-classList pie) "on" (= "pie" (:mode ui)))
       (.toggle (.-classList ring) "on" (and (= "ring" (:mode ui)) (:visible ui)))
-      (set! (.-hidden lst) (not= "list" (:mode ui)))
+      (set! (.-hidden lst) (not (contains? #{"list" "related"} (:mode ui))))
       (set! (.-hidden palette) (not= "palette" (:mode ui)))
       (when (and (= "palette" (:mode prev)) (not= "palette" (:mode ui)))
         (some-> (:el prev) (.focus #js {:preventScroll true})))
@@ -418,11 +529,15 @@
                                            (str "<div class=\"row\"><button data-i=\"" i "\"><b>" (esc (if (seq (:title s)) (:title s) "Untitled session")) "</b><small>" (esc (str (when-text s) (when mixed-agents? (str " · " (:agent s))) (when (seq (:branch s)) (str " · " (:branch s))))) "</small></button>"
                                                 "<button class=\"drop\" tabindex=\"-1\" data-drop=\"" i "\" title=\"Not about this ticket (x)\">×</button></div>"))))
                               (when (seq (:sessions tk)) "<p class=\"hint\">x: not about this ticket</p>")))
-                   (let [r (.getBoundingClientRect lst)]
-                     (set! (.. lst -style -left) (str (max (+ js/scrollX 8) (min (- (:click-x ui) 24) (- (+ js/scrollX js/innerWidth) (.-width r) 8))) "px"))
-                     (set! (.. lst -style -top) (str (max (+ js/scrollY 8) (min (- (:click-y ui) 24) (- (+ js/scrollY js/innerHeight) (.-height r) 8))) "px")))
-                   (let [bs (.querySelectorAll lst "button:not(.drop)")]
-                     (if (zero? (.-length bs)) (idle!) (.focus (or (aget bs (min (or (:sel ui) 0) (dec (.-length bs)))) (aget bs 0))))))
+                   (place-list! lst ui))
+        "related" (do (set! (.-innerHTML lst)
+                            (apply str (for [[label ks] (t/related (:model @env) (:key tk))]
+                                         (str "<h6>" (esc label) (when (> (count ks) 1) (str " · " (count ks))) "</h6>"
+                                              (apply str (for [k ks :let [n (ticket k)]]
+                                                           (str "<button data-jump=\"" (esc k) "\"><b>" (esc (or (:title n) k)) "</b><small>"
+                                                                (esc (str (if n (t/heading n) k) " · " (get t/state-names (:state n) (:state n)) " · " (cond (:mine? n) "you" (:owner n) (:owner n) :else "unassigned")))
+                                                                "</small></button>")))))))
+                      (place-list! lst ui))
         "palette" (let [cs (palette-matches)]
                     (set! (.-textContent (el "palette-for")) (if tk (str "For " (t/heading tk) " · " (:title tk)) "No ticket selected"))
                     (set! (.-innerHTML (el "palette-list"))
@@ -509,8 +624,8 @@
   ([k leader delay]
    (let [s (menu-scale) ring (el "ring")
          pop (fn [] (when-not (calm?)
-                      (.animate ring #js [#js {:opacity 0 :transform (str "scale(" (* s 0.75) ")")} #js {:opacity 1 :transform (str "scale(" s ")")}]
-                                #js {:duration 260 :easing "cubic-bezier(.34,1.7,.6,1)"})))]
+                      (.animate ring #js [#js {:opacity 0 :transform "translateY(8px)"} #js {:opacity 1 :transform "none"}]
+                                #js {:duration 160 :easing "cubic-bezier(.2,0,0,1)"})))]
      (js/clearTimeout (:ring-timer @env))
      (show! {:mode "ring" :key k :leader leader :group nil :hi nil :scale s :visible (zero? delay) :typed [leader]
              :x (+ (/ js/innerWidth 2) js/scrollX) :y (+ (/ js/innerHeight 2) js/scrollY)})
@@ -553,7 +668,8 @@
   []
   (let [keyed (set (mapcat (fn [[leader menu]] (mapcat (fn [g] (if (:cmd g) [(:cmd g)] (map :cmd (:actions g)))) menu)) rings))]
     (concat
-     [["Keys" (concat (map (fn [[k c]] [k c]) bindings) [["Esc / C-g" "cancel, then deselect"] ["⌫" "back a level in a ring"]])]
+     [["Keys" (concat (map (fn [[k c]] [k c]) bindings) [["Esc / C-g" "cancel, then deselect"] ["⌫" "back a level in a ring"]
+                                                                   ["→ / ←" "open-fold / close-fold, in a family"] ["⌥-click" "a family's strip opens or folds them all"]])]
       ["Click menu" (map (fn [s] [(:hotkey s) (:cmd s)]) slices)]]
      (for [[leader menu] rings]
        [leader (for [g menu :when (:cmd g)] [(:key g) (:cmd g)])])
@@ -587,6 +703,24 @@
    "search-previous" {:run (fn [] (next-match! -1) nil)}
    "open-command-ring" {:run (fn [] (if-let [h (some-> (current) home-of)] (jump! (current) h) (open-ring-here! "SPC")) nil)}
    "open-go-ring" {:run (fn [] (open-ring-here! "g") nil)}
+   "open-fold-ring" {:run (fn [] (open-ring-here! "z") nil)}
+   "goto-parent" {:run (fn [] (with-ticket (fn [c]
+                                             ;; On a family's label, the parent meant is the one it names.
+                                             (let [p (if (.matches c ".copy") (key-of c) (:parent (ticket (key-of c))))]
+                                               (if (nil? p) (toast (str (key-of c) " has no parent")) (jump-home! c p)))))
+                    nil)}
+   "show-related" {:when (fn [tk] (and tk (seq (t/related (:model @env) (:key tk)))))
+                   :why (fn [tk] (str (:key tk) " has no parent, children or blockers"))
+                   :run (fn [] (with-ticket (fn [c]
+                                              (let [r (.getBoundingClientRect c)]
+                                                (show! {:mode "related" :key (key-of c) :el c
+                                                        :click-x (+ (.-left r) js/scrollX 24) :click-y (+ (.-bottom r) js/scrollY 28)}))))
+                     nil)}
+   "toggle-fold" {:run (fn [] (with-ticket #(fold! % nil)) nil)}
+   "open-fold" {:run (fn [] (with-ticket #(fold! % true)) nil)}
+   "close-fold" {:run (fn [] (with-ticket #(fold! % false)) nil)}
+   "open-all-folds" {:run (fn [] (fold-all! true) nil)}
+   "close-all-folds" {:run (fn [] (fold-all! false) nil)}
    "execute-command" {:run (fn [] (set! (.-value (el "palette-input")) "")
                              (let [c (current)] (show! {:mode "palette" :key (some-> c key-of) :el c :sel 0}))
                              (.focus (el "palette-input")) nil)}
@@ -612,7 +746,7 @@
   (let [peek (el "peek") card (ticket-at e) ui @state]
     (when (and (not (.-hidden peek)) (not (.contains peek (.-target e)))) (hide-peek!))
     (case (:mode ui)
-      "list" (when-not (.contains (el "list") (.-target e)) (idle!))
+      ("list" "related") (when-not (.contains (el "list") (.-target e)) (idle!))
       ;; Inside the palette, only the input and the list's scrollbar take the pointer, so typing keeps going to the input.
       "palette" (do (when (and (not= (.-target e) (el "palette-input")) (not= (.-target e) (el "palette-list"))) (.preventDefault e))
                     (when-not (.contains (el "palette") (.-target e)) (idle!)))
@@ -635,7 +769,7 @@
                      :else (do (idle!) (some-> card (.focus #js {:preventScroll true})))))
       (when card
         (.preventDefault e)
-        (if-let [h (home-of card)]
+        (if-let [h (or (home-of card) (when (.closest (.-target e) ".copy .jump") (home-card (key-of card))))]
           (jump! card h)
           ;; Focus for the keyboard too.
           (do (.focus card #js {:preventScroll true})
@@ -669,7 +803,7 @@
   (show! (assoc ui :group nil :hi nil :typed (conj typed k)))
   (echo (conj typed k) why "bad")
   (when-not (calm?)
-    (.animate (el "ring") (vec (map (fn [x] {:transform (str "translateX(" x "px) scale(" (:scale ui) ")")}) [0 -8 7 -5 3 0]))
+    (.animate (el "ring") (vec (map (fn [x] {:transform (str "translateX(" x "px)")}) [0 -8 7 -5 3 0]))
               #js {:duration 280 :easing "ease-out"})))
 
 (defn- ring-key [e]
@@ -714,7 +848,7 @@
       (when-let [i (some-> js/document.activeElement .-dataset .-i)]
         (.preventDefault e)
         (unrelated! (ticket (:key ui)) (js/parseInt i)))
-      (= "list" (:mode ui))
+      (contains? #{"list" "related"} (:mode ui))
       (when-let [step (get {"j" 1 "ArrowDown" 1 "k" -1 "ArrowUp" -1} (.-key e))]
         (.preventDefault e)
         (let [bs (js/Array.from (.querySelectorAll (el "list") "button:not(.drop)")) i (.indexOf bs js/document.activeElement)]
@@ -737,6 +871,12 @@
             (choose! s))))
       (= "ring" (:mode ui)) (when-not (or (.-metaKey e) (.-ctrlKey e) (.-altKey e)) (ring-key e))
       (or (not= "idle" (:mode ui)) (.-metaKey e) (.-ctrlKey e) (.-altKey e) (some-> (.-target e) (.matches "input,select,textarea"))) nil
+      ;; → and ← open and close a family, as in a file tree; elsewhere they scroll as usual.
+      (and (contains? #{"ArrowRight" "ArrowLeft"} (.-key e)) (some-> (current) (.closest ".family")))
+      (let [open? (= "ArrowRight" (.-key e))]
+        (.preventDefault e)
+        (echo [(if open? "→" "←")] (if open? "open-fold" "close-fold") "done")
+        (fold! (current) open?))
       (and (> (count (.-key e)) 1) (not= "Enter" (.-key e))) nil
       ;; Two backticks in a row jump back, as in vim.
       (= "`" (.-key e)) (let [again (< (- (.-timeStamp e) (get @env :backtick (- js/Infinity))) 1000)]
@@ -753,7 +893,7 @@
 
 (def overlay
   (str "<input id=\"find\" placeholder=\"Search… ( / )\" aria-label=\"Search tickets by key or title\" autocomplete=\"off\">"
-       "<svg id=\"ring\" viewBox=\"-215 -215 430 430\" aria-hidden=\"true\"><defs><filter id=\"ring-shadow\" x=\"-30%\" y=\"-30%\" width=\"160%\" height=\"160%\"><feDropShadow dx=\"0\" dy=\"8\" stdDeviation=\"10\" flood-color=\"#000\" flood-opacity=\".25\"/></filter></defs><g id=\"ring-body\" filter=\"url(#ring-shadow)\"></g></svg>"
+       "<svg id=\"ring\" viewBox=\"-215 -215 430 430\" aria-hidden=\"true\"><g id=\"ring-body\"></g></svg>"
        "<svg id=\"pie\" viewBox=\"-145 -145 290 290\" aria-hidden=\"true\"><defs><filter id=\"pie-shadow\" x=\"-30%\" y=\"-30%\" width=\"160%\" height=\"160%\"><feDropShadow dx=\"0\" dy=\"8\" stdDeviation=\"10\" flood-color=\"#000\" flood-opacity=\".25\"/></filter></defs><g id=\"pie-body\" filter=\"url(#pie-shadow)\"></g></svg>"
        "<div id=\"keys\" aria-live=\"polite\" hidden></div><aside id=\"peek\" hidden></aside><div id=\"list\" hidden></div>"
        "<div id=\"palette\" hidden><input id=\"palette-input\" placeholder=\"Run a command…\" aria-label=\"Command\" autocomplete=\"off\"><p id=\"palette-for\"></p><div id=\"palette-list\"></div></div>"
@@ -791,6 +931,18 @@
     (js/addEventListener "pointermove" on-pointermove)
     (js/addEventListener "pointerup" on-pointerup)
     (js/addEventListener "keydown" on-keydown)
+    ;; The parent's key in an open family's corner jumps to the parent's own card, as its label's ↗ does.
+    (js/document.addEventListener "click" (fn [e] (when-let [b (some-> (.-target e) (.closest ".family > .fam-key"))]
+                                                    (let [from (family-head (.-parentElement b))]
+                                                      (jump-home! from (key-of from))))))
+    ;; A family's strip, or anywhere round its children but on a card, folds it as za does, so a
+    ;; click and the keys move things the same way.
+    (js/document.addEventListener "click" (fn [e] (when-let [sm (let [tgt (.-target e)]
+                                                                  (when-not (.closest tgt ".card") (some-> tgt (.closest ".family > details") (.querySelector ":scope > summary"))))]
+                                                    (.preventDefault e)
+                                                    (if (.-altKey e)
+                                                      (fold-all! (not (.-open (.-parentElement sm))))
+                                                      (fold! sm nil)))))
     (.addEventListener (el "find") "input" show-matches!)
     (.addEventListener (el "find") "keydown" (fn [e] (when (= "Enter" (.-key e)) (.preventDefault e) (next-match! (if (.-shiftKey e) -1 1)))))
     (.addEventListener (el "palette-input") "input" (fn [] (show! (assoc @state :sel 0))))
@@ -798,14 +950,19 @@
                        (fn [e] (when-let [b (.closest (.-target e) "button")] (choose! (nth (vec (palette-matches)) (js/parseInt (.-i (.-dataset b))))))))
     (.addEventListener (el "list") "click"
                        (fn [e] (when-let [b (.closest (.-target e) "button")]
-                                 (if (.hasAttribute b "data-drop")
+                                 (cond
+                                   (.hasAttribute b "data-jump") (let [from (:el @state) k (.-jump (.-dataset b))]
+                                                                   (idle!)
+                                                                   (jump-home! from k))
+                                   (.hasAttribute b "data-drop")
                                    (unrelated! (ticket (:key @state)) (js/parseInt (.-drop (.-dataset b))))
-                                 (when-not (false? (:list-armed @env))
-                                   (let [tk (ticket (:key @state))]
-                                     (idle!)
-                                     (if (.hasAttribute b "data-new")
-                                       (perform! [["request" "start" (:key tk)]] tk nil)
-                                       (perform! [["request" "resume" (:key tk) (:id (nth (:sessions tk) (js/parseInt (.-i (.-dataset b)))))]] tk nil))))))))))
+                                   :else
+                                   (when-not (false? (:list-armed @env))
+                                     (let [tk (ticket (:key @state))]
+                                       (idle!)
+                                       (if (.hasAttribute b "data-new")
+                                         (perform! [["request" "start" (:key tk)]] tk nil)
+                                         (perform! [["request" "resume" (:key tk) (:id (nth (:sessions tk) (js/parseInt (.-i (.-dataset b)))))]] tk nil))))))))))
 
 (def component
   {:name "menus"
