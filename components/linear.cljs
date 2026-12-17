@@ -23,7 +23,7 @@
          attachments(first: 5) { nodes { url } } } } } }"))
 
 (defn- ^:async graphql [ctx query variables]
-  (let [key (or ((:secret ctx) "linear-key") (throw (js/Error. "No API key yet: add one in Settings (SPC s)")))
+  (let [key (or ((:secret ctx) "linear-key") (throw (js/Error. "No API key yet: add one in Settings")))
         res (js-await (js/fetch "https://api.linear.app/graphql"
                                 #js {:method "POST"
                                      :headers #js {"Authorization" key

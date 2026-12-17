@@ -18,11 +18,7 @@ compile "$repo/components/layout.cljs" "$out/layout.mjs"
 mkdir -p "$out/platform" "$out/components"
 compile "$repo/platform/datalog.cljs" "$out/platform/datalog.mjs"
 compile "$repo/platform/system.cljs" "$out/platform/system.mjs"
-compile "$repo/components/tickets.cljs" "$out/components/tickets.mjs"
-compile "$repo/components/claude.cljs" "$out/components/claude.mjs"
-compile "$repo/components/agents.cljs" "$out/components/agents.mjs"
-compile "$repo/components/codex.cljs" "$out/components/codex.mjs"
-compile "$repo/components/settings.cljs" "$out/components/settings.mjs"
+for c in "$repo"/components/*.cljs; do compile "$c" "$out/components/$(basename "$c" .cljs).mjs"; done
 for t in "$repo"/test/*_test.cljs; do
   name=$(basename "$t" .cljs)
   compile "$t" "$out/$name.mjs"

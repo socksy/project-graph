@@ -42,17 +42,4 @@
      (assert/equal (on? "todoist") false)
      (assert/equal (on? "linear") true)))
 
-(check "a source runs often for a while after it was asked to, until it's done, and slowly otherwise"
-  #(let [now 1000000000
-         pace {:fast 2 :slow 30 :for-ms 600000}]
-     (assert/equal (system/run-every pace now [] (fn [] false)) 30)
-     (assert/equal (system/run-every pace now [(- now 5000)] (fn [] false)) 2)
-     (assert/equal (system/run-every pace now [(- now 5000)] (fn [] true)) 30)
-     (assert/equal (system/run-every pace now [(- now 700000)] (fn [] false)) 30)))
-
-(check "scopes belong to the source that last wrote them"
-  #(assert/deepEqual (system/scope-owners [{:scope "sessions" :from "claude-sessions"} {:from "page"}
-                                           {:scope "codex-sessions" :from "codex-sessions"}])
-                     {"sessions" "claude-sessions" "codex-sessions" "codex-sessions"}))
-
 (when (pos? @failures) (js/process.exit 1))

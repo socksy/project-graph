@@ -30,10 +30,7 @@
               (if (and id (seq thread_name)) (assoc m id (.trim thread_name)) m)))
           {} lines))
 
-(defn- ^:async codex-home []
-  (let [os (js-await (js/import "node:os"))
-        path (js-await (js/import "node:path"))]
-    (or (.-CODEX_HOME js/process.env) (.join path (.homedir os) ".codex"))))
+(defn- codex-home [home] (or (.-CODEX_HOME js/process.env) (str home "/.codex")))
 
 (def ^:private scanned (atom {}))
 
@@ -41,7 +38,8 @@
   (let [fs (js-await (js/import "node:fs"))
         path (js-await (js/import "node:path"))
         zlib (js-await (js/import "node:zlib"))
-        home (js-await (codex-home))
+        os (js-await (js/import "node:os"))
+        home (codex-home (.homedir os))
         index (.join path home "session_index.jsonl")
         names (session-names (when (.existsSync fs index) (.split (.readFileSync fs index "utf8") "\n")))
         ;; Codex compresses session files it considers cold.
@@ -49,13 +47,13 @@
                           (.toString (if (.endsWith file ".zst") (.zstdDecompressSync zlib bytes) bytes) "utf8")))]
     (js-await (agents/scan-files scanned (.join path home "sessions")
                                  #(and (.startsWith (.basename path %) "rollout-") (or (.endsWith % ".jsonl") (.endsWith % ".jsonl.zst")))
-                                 #(scan (.split (text %) "\n") names)
+                                 #(when-let [t (try (text %) (catch :default _ nil))] (scan (.split t "\n") names))
                                  days))))
 
 (def agent
   {:id "codex"
    :skills-cli-id "codex"
-   :skill-dirs (fn [home] [(str home "/.agents/skills") (str (or (.-CODEX_HOME js/process.env) (str home "/.codex")) "/skills")])
+   :skill-dirs (fn [home] [(str home "/.agents/skills") (str (codex-home home) "/skills")])
    :skill-prompt (fn [skill text] (str "$" skill " " text))
    :start (fn [{:keys [prompt context]}]
             {:argv (cond-> ["codex"]

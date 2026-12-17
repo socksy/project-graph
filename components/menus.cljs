@@ -45,7 +45,6 @@
               {:key "r" :cmd "refresh-project" :name "refresh" :sub "reload"}]}
    ;; A top-level entry with cmd instead of actions is a command of its own.
    {:key "m" :cmd "goto-mine" :name "mine"}
-   {:key "s" :cmd "open-settings" :name "settings"}
    {:key "t" :name "toggle" :actions [{:key "t" :cmd "toggle-theme" :name "theme" :sub "light / dark"}]}])
 
 ;; g opens a ring of its own, of commands only.
@@ -407,9 +406,10 @@
                    (set! (.-innerHTML (el "ring-body")) (ring-svg tk (:leader ui) (:group ui) (:hi ui))))
         "list" (do (set! (.-innerHTML lst)
                          (str (when (:can-start tk) "<button data-new><b>New session</b></button>")
-                              (apply str (for [[i s] (reverse (map-indexed vector (:sessions tk)))]
-                                           (str "<div class=\"row\"><button data-i=\"" i "\"><b>" (esc (if (seq (:title s)) (:title s) "Untitled session")) "</b><small>" (esc (str (when-text s) (when (< 1 (count (distinct (map :agent (:sessions tk))))) (str " · " (:agent s))) (when (seq (:branch s)) (str " · " (:branch s))))) "</small></button>"
-                                                "<button class=\"drop\" tabindex=\"-1\" data-drop=\"" i "\" title=\"Not about this ticket (x)\">×</button></div>")))
+                              (apply str (let [mixed-agents? (< 1 (count (distinct (map :agent (:sessions tk)))))]
+                                           (for [[i s] (reverse (map-indexed vector (:sessions tk)))]
+                                           (str "<div class=\"row\"><button data-i=\"" i "\"><b>" (esc (if (seq (:title s)) (:title s) "Untitled session")) "</b><small>" (esc (str (when-text s) (when mixed-agents? (str " · " (:agent s))) (when (seq (:branch s)) (str " · " (:branch s))))) "</small></button>"
+                                                "<button class=\"drop\" tabindex=\"-1\" data-drop=\"" i "\" title=\"Not about this ticket (x)\">×</button></div>"))))
                               (when (seq (:sessions tk)) "<p class=\"hint\">x: not about this ticket</p>")))
                    (let [r (.getBoundingClientRect lst)]
                      (set! (.. lst -style -left) (str (max (+ js/scrollX 8) (min (- (:click-x ui) 24) (- (+ js/scrollX js/innerWidth) (.-width r) 8))) "px"))
@@ -470,7 +470,7 @@
   [cmd tk]
   (when-not (applies? cmd tk)
     (let [why (:why (command cmd))]
-      (cond (turned-off? (command cmd)) "That's turned off in Settings (SPC s)"
+      (cond (turned-off? (command cmd)) "That's turned off in Settings"
             (string? why) why
             (and why tk) (why tk)
             tk (str cmd " doesn't apply to " (:key tk))
@@ -753,8 +753,7 @@
 (defn- start! [ctx]
   (let [slot (js/document.getElementById "slot-overlay")
         ;; Each command knows its component, so it is refused while that component is turned off.
-        commands (merge (apply merge (map (fn [c] (into {} (map (fn [[n cmd]] [n (assoc cmd :component (:name c))]) (:commands c))))
-                                          (:components ctx)))
+        commands (merge (into {} (for [c (:components ctx) [n cmd] (:commands c)] [n (assoc cmd :component (:name c))]))
                         page-commands)]
     (.insertAdjacentHTML slot "beforeend" overlay)
     ;; The search box belongs in the header.

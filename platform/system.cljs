@@ -39,18 +39,17 @@
 (defn setting-attribute [k] (str "setting/" k))
 
 (defn- setting-rules
-  "setting-fact ?key ?value, over every setting set in the app, and when a secret last changed."
+  "setting-fact ?key ?value, over every setting set in the app."
   [settings]
-  (conj (vec (for [{:keys [key]} settings]
-               [(list "setting-fact" "?k" "?v") ["settings" (setting-attribute key) "?v"] [(list "str" key) "?k"]]))
-        [(list "setting-fact" "?k" "?v") ["settings" "secrets/changed" "?v"] [(list "str" "secrets/changed") "?k"]]))
+  (for [{:keys [key]} settings]
+    [(list "setting-fact" "?k" "?v") ["settings" (setting-attribute key) "?v"] [(list "str" key) "?k"]]))
 
 (defn combine
-  "One database for all the components."
+  "One database for all the components. secrets-changed is when a secret was last saved, so what
+  reads secrets polls again even when where the secret was set stays the same."
   [components]
-  (let [settings (mapcat :settings components)
-        schema (apply merge (into {"secrets/changed" {:audience :user}}
-                                  (map (fn [{:keys [key]}] [(setting-attribute key) {:audience :user}]) settings))
+  (let [settings (conj (vec (mapcat :settings components)) {:key "secrets-changed"})
+        schema (apply merge (into {} (map (fn [{:keys [key]}] [(setting-attribute key) {:audience :user}]) settings))
                       (map :schema components))]
     {:schema schema
      :components components
@@ -123,26 +122,21 @@
                       (doseq [t tuples]
                         (when-not (contains? before (js/JSON.stringify t)) (added t)))))))))
 
-(defn seen-by-scope
-  "What each source's scope held at the end of the log: per scope, the entity and attribute pairs
-  whose latest fact there has a value. A restarted source picks up where it left off."
+(defn seen-by-source
+  "What each source's scopes held at the end of the log: per source, per scope, the entity and
+  attribute pairs whose latest fact there has a value. A restarted source picks up where it left off."
   [facts]
-  (reduce (fn [m {:keys [e a v scope]}]
+  (reduce (fn [m {:keys [e a v scope from]}]
             (if-not scope m
                     (let [k (js/JSON.stringify [e a])]
-                      (update m scope (fn [seen] (if (some? v) (conj (or seen #{}) k) (disj (or seen #{}) k)))))))
+                      (update-in m [from scope] (fn [seen] (if (some? v) (conj (or seen #{}) k) (disj (or seen #{}) k)))))))
           {} facts))
 
 (defn run-every
-  "Seconds until a source polls again, for its :every: fast for for-ms after any of the times it
-  was asked to, until done? says so, and slow otherwise."
-  [{:keys [fast slow for-ms]} now asked-at done?]
-  (if (and (some #(< (- now %) for-ms) asked-at) (not (done?))) fast slow))
-
-(defn scope-owners
-  "Which source last wrote each scope, from the log."
-  [facts]
-  (reduce (fn [m {:keys [scope from]}] (if scope (assoc m scope from) m)) {} facts))
+  "Seconds until a source polls again, for its :every: fast for a while (:for seconds) after any
+  of the times it was asked to (:asked-at, in ms), until done? says so, and slow otherwise."
+  [{:keys [fast slow for asked-at]} now done?]
+  (if (and (some #(< (- now %) (* 1000 for)) asked-at) (not (done?))) fast slow))
 
 (defn diff-scope
   "Facts that record a source's new view of its scope: what changed, plus nil for every entity

@@ -46,8 +46,7 @@
                          cached (get @cache full)]
                      (cond (< (.-mtimeMs st) since) []
                            (= stamp (:stamp cached)) (:facts cached)
-                           ;; A transcript we cannot read, such as one a sudo session left owned by root, is skipped.
-                           :else (let [facts (try (vec (read-facts full)) (catch :default _ []))]
+                           :else (let [facts (vec (read-facts full))]
                                    (swap! cache assoc full {:stamp stamp :facts facts})
                                    facts))))
                  (filter wanted? (when (.existsSync fs root) (.readdirSync fs root #js {:recursive true})))))))
@@ -72,7 +71,7 @@
   Ghostty: the running one, through AppleScript on macOS, the single-instance app elsewhere.
   kitty: a window in a kitty that was also started with --single-instance, else a new kitty;
   detached, so the command returns, and on macOS through open, as kitty's docs advise."
-  [terminal mac? shell dir argv]
+  [{:keys [terminal mac? shell]} dir argv]
   (let [inner (in-login-shell shell dir argv)]
     (cond
       (and (= "ghostty" terminal) mac?) (into (into ["osascript"] (mapcat (fn [l] ["-e" l]) ghostty-applescript))
@@ -118,7 +117,7 @@
 (def ^:private pr-skills {"review" "review-skill" "explain" "explain-skill"})
 
 (defn- wanted-skills [setting]
-  (vec (distinct (concat (.split (.trim (or (setting "skills") "")) #"\s+") (keep setting ["review-skill" "explain-skill"])))))
+  (vec (distinct (concat (.split (.trim (or (setting "skills") "")) #"\s+") (keep setting (vals pr-skills))))))
 
 (defn skills-status
   "Which wanted skills each agent has, and a philosophy file one of them ships with. present?
@@ -138,53 +137,64 @@
       (into (mapcat (fn [a] ["-a" (:skills-cli-id a)]) agents))
       (into (mapcat (fn [s] ["--skill" s]) wanted))))
 
+(defn- new-agent [ctx] (or (agent-by-id ctx ((:setting ctx) "agent")) (first (agents-on ctx))))
+
+(defn- ^:async plan-install [ctx]
+  (let [os (js-await (js/import "node:os"))
+        {:keys [setting]} ctx]
+    {:dir (.homedir os) :argv (install-skills-argv (setting "skills-from") (agents-on ctx) (wanted-skills setting))}))
+
+(defn- plan-resume [ctx s]
+  (let [{:keys [current setting]} ctx
+        cwd (current s "session/cwd")
+        agent (agent-by-id ctx (or (current s "session/agent") "claude"))]
+    (cond (nil? cwd) {:error "Unknown session"}
+          (nil? agent) {:error "That session's agent is turned off in Settings"}
+          :else (assoc ((:resume agent) s setting) :dir cwd))))
+
+(defn- ^:async plan-ticket
+  "A new session about a ticket, or in the repo when there is no ticket."
+  [ctx verb k]
+  (let [{:keys [current q setting]} ctx
+        {pr-url :url pr-repo :repo} (t/pick-pr (map (fn [[u n s r]] {:url u :number n :state s :repo r})
+                                                     (q ["?u" "?n" "?s" "?r"] [[k "ticket/links" "?u"] ["?u" "pr/number" "?n"]
+                                                                               ["?u" "pr/state" "?s"] ["?u" "pr/repo" "?r"]])))
+        dir (js-await (repo-dir ctx k pr-repo))
+        agent (new-agent ctx)
+        philosophy (setting "philosophy-file")
+        ticket {:key k :title (current k "ticket/title") :url (current k "ticket/url")
+                :description (current k "ticket/description") :branch (current k "ticket/branch")}
+        fresh (fn [label opts] (assoc ((:start agent) (assoc opts :name (when k (str k " " label)))) :dir dir))
+        skill (setting (get pr-skills verb))]
+    (cond
+      (nil? dir) {:error (str "No local checkout found" (when k (str " for " k)))}
+      (nil? agent) {:error "No agent is turned on in Settings"}
+      (= verb "chat") (fresh "chat" {:context (when k (chat-context ticket philosophy))})
+      (= verb "start") (if (:branch ticket)
+                         (fresh "work" {:prompt (start-prompt ticket philosophy)})
+                         {:error "Only tickets with a branch can be started"})
+      (nil? skill) {:error "Unknown action"}
+      (nil? pr-url) {:error (str "No PR to " verb)}
+      (false? (get-in (setting "skills-status") [:agents (:id agent) skill]))
+      {:error (str skill " isn't installed for " (:id agent) ": install it in Settings")}
+      :else (fresh verb {:prompt ((:skill-prompt agent) skill pr-url)}))))
+
 (defn- ^:async plan
   "What to run for a request, or {:error ...}. Only uses facts the server already has, so nothing
   from the page reaches the command line except by lookup."
   [ctx r]
-  (let [{:keys [current q setting]} ctx
-        verb (current r "request/verb")
-        k (current r "request/ticket")
-        {pr-url :url pr-repo :repo} (t/pick-pr (map (fn [[u n s r]] {:url u :number n :state s :repo r})
-                                                     (q ["?u" "?n" "?s" "?r"] [[k "ticket/links" "?u"] ["?u" "pr/number" "?n"]
-                                                                               ["?u" "pr/state" "?s"] ["?u" "pr/repo" "?r"]])))
-        philosophy (setting "philosophy-file")
-        new-agent (or (agent-by-id ctx (setting "agent")) (first (agents-on ctx)))
-        fresh (fn [dir label opts]
-                (if new-agent
-                  (assoc ((:start new-agent) (assoc opts :name (when k (str k " " label)))) :dir dir)
-                  {:error "No agent is turned on in Settings"}))]
-    (cond
-      (= verb "install-skills")
-      (let [os (js-await (js/import "node:os"))]
-        {:dir (.homedir os) :argv (install-skills-argv (setting "skills-from") (agents-on ctx) (wanted-skills setting))})
+  (let [{:keys [current]} ctx
+        verb (current r "request/verb")]
+    (case verb
+      "install-skills" (js-await (plan-install ctx))
+      "resume" (plan-resume ctx (current r "request/session"))
+      (js-await (plan-ticket ctx verb (current r "request/ticket"))))))
 
-      (and (= verb "chat") (nil? k))
-      (if-let [dir (js-await (repo-dir ctx nil nil))] (fresh dir "chat" {}) {:error "No local checkout found"})
-
-      :else
-      (let [dir (js-await (repo-dir ctx k pr-repo))
-            ticket {:key k :title (current k "ticket/title") :url (current k "ticket/url")
-                    :description (current k "ticket/description") :branch (current k "ticket/branch")}]
-        (cond
-          (= verb "resume") (let [s (current r "request/session")
-                                  cwd (current s "session/cwd")
-                                  agent (agent-by-id ctx (or (current s "session/agent") "claude"))]
-                              (cond (nil? cwd) {:error "Unknown session"}
-                                    (nil? agent) {:error "That session's agent is turned off in Settings"}
-                                    :else (assoc ((:resume agent) s setting) :dir cwd)))
-          (nil? dir) {:error (str "No local checkout found for " k)}
-          (= verb "chat") (fresh dir "chat" {:context (chat-context ticket philosophy)})
-          (= verb "start") (if (:branch ticket)
-                             (fresh dir "work" {:prompt (start-prompt ticket philosophy)})
-                             {:error "Only tickets with a branch can be started"})
-          (get pr-skills verb) (let [skill (setting (get pr-skills verb))
-                                     agent-id (:id new-agent)]
-                                 (cond (nil? pr-url) {:error (str "No PR to " verb)}
-                                       (false? (get-in (setting "skills-status") [:agents agent-id skill]))
-                                       {:error (str skill " isn't installed for " agent-id ": install it in Settings (SPC s)")}
-                                       :else (fresh dir verb {:prompt ((:skill-prompt new-agent) skill pr-url)})))
-          :else {:error "Unknown action"})))))
+(defn launch-argv
+  "What runs a plan: its own command when it opens its own window, else that command in a new
+  terminal window; nil for a terminal it doesn't know."
+  [{:keys [shell] :as env} {:keys [own-window dir argv]}]
+  (if own-window (in-login-shell shell dir argv) (terminal-argv env dir argv)))
 
 (defn- ^:async run! [argv]
   (let [{:keys [execFile]} (js-await (js/import "node:child_process"))]
@@ -269,8 +279,8 @@
     [{:name "skills" :watch "skills-install"
       ;; Often for a while after you ask to install them, as the install runs in a terminal the app
       ;; hears nothing back from.
-      :every (fn [ctx] (system/run-every {:fast 2 :slow 30 :for-ms 600000} (js/Date.now)
-                                         (map second ((:relation ctx) "skills-install"))
+      :every (fn [ctx] (system/run-every {:fast 2 :slow 30 :for 600 :asked-at (map second ((:relation ctx) "skills-install"))}
+                                         (js/Date.now)
                                          #(all-skills-installed? ((:setting ctx) "skills-status"))))
       :poll ^:async (fn [ctx]
               (let [fs (js-await (js/import "node:fs"))
@@ -284,14 +294,11 @@
                (let [p (js-await (plan ctx r))
                      os (js-await (js/import "node:os"))
                      ;; Not $SHELL: inside nix develop that is nix's bash, whose login PATH can find an older agent.
-                     shell (or (.-shell (.userInfo os)) "/bin/sh")
-                     terminal ((:setting ctx) "terminal")
-                     argv (when-not (:error p)
-                            (if (:own-window p)
-                              (in-login-shell shell (:dir p) (:argv p))
-                              (terminal-argv terminal (= "darwin" js/process.platform) shell (:dir p) (:argv p))))
+                     env {:terminal ((:setting ctx) "terminal") :mac? (= "darwin" js/process.platform)
+                          :shell (or (.-shell (.userInfo os)) "/bin/sh")}
+                     argv (when-not (:error p) (launch-argv env p))
                      error (or (:error p)
-                               (when-not argv (str "Can't open sessions in " terminal))
+                               (when-not argv (str "Can't open sessions in " (:terminal env)))
                                (js-await (run! argv)))]
                  ((:record! ctx) (cond-> [{:e r :a "request/outcome" :v (if error (str "error: " error) "launched")}]
                                    (and (not error) (:session p)) (conj {:e r :a "request/session" :v (:session p)}))

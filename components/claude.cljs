@@ -49,7 +49,9 @@
     (js-await (agents/scan-files scanned (.join path (.homedir os) ".claude" "projects")
                                  ;; A subagent's transcript is part of its session, not a session of its own.
                                  #(and (.endsWith % ".jsonl") (not (.includes % "/subagents/")))
-                                 #(scan (.basename path % ".jsonl") (.readFileSync fs % "utf8"))
+                                 ;; A transcript we cannot read, such as one a sudo session left owned by root, is skipped.
+                                 #(when-let [text (try (.readFileSync fs % "utf8") (catch :default _ nil))]
+                                    (scan (.basename path % ".jsonl") text))
                                  days))))
 
 (def agent

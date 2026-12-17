@@ -26,7 +26,7 @@
       :poll ^:async (fn [ctx]
               (let [res (js-await (js/fetch "https://api.todoist.com/api/v1/sync"
                                             #js {:method "POST"
-                                                 :headers #js {"Authorization" (str "Bearer " ((:secret ctx) "todoist-key"))
+                                                 :headers #js {"Authorization" (str "Bearer " (or ((:secret ctx) "todoist-key") (throw (js/Error. "No API key yet: add one in Settings"))))
                                                                "Content-Type" "application/x-www-form-urlencoded"}
                                                  :body "sync_token=*&resource_types=%5B%22items%22%2C%22projects%22%5D"}))
                     _ (when-not (.-ok res) (throw (js/Error. (str "Todoist: " (.-status res)))))

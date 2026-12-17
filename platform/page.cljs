@@ -36,8 +36,8 @@
   (js/fetch "/secret" #js {:method "POST" :headers #js {"Content-Type" "application/json"}
                            :body (js/JSON.stringify {:token token :key k :value v})}))
 
-(defn ^:async start [{:keys [token components config]}]
-  (let [modules (js-await (js/Promise.all (map #(js/import (str "/build/" % ".mjs")) components)))
+(defn ^:async start [{:keys [token config]}]
+  (let [modules (js-await (js/Promise.all (map #(js/import (str "/build/" % ".mjs")) (:components config))))
         sys (system/combine (map :component modules))
         db (:db sys)
         record! (fn [facts]

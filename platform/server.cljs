@@ -41,14 +41,10 @@
     (fs/chmodSync secrets-file owner-only)))
 
 (defn secret-of
-  "A secret's value and where it came from: env, app or file."
-  [{:keys [key env file]} env-vars app-secrets file-secrets]
-  (let [from-env (when env (aget env-vars env))
-        from-app (get app-secrets key)
-        from-file (when file (get-in file-secrets file))]
-    (cond (seq from-env) [from-env "env"]
-          (seq from-app) [from-app "app"]
-          (seq from-file) [from-file "file"])))
+  "A secret's :value and :from, where it was set: env, app or file, the first of them that has it."
+  [{:keys [key env file]} {:keys [env-vars app file-secrets]}]
+  (some (fn [[v from]] (when (seq v) {:value v :from from}))
+        [[(when env (aget env-vars env)) "env"] [(get app key) "app"] [(when file (get-in file-secrets file)) "file"]]))
 
 (defn- secret-settings [components]
   (filter #(= :secret (:type %)) (mapcat :settings components)))
@@ -87,28 +83,27 @@
   changes, as the source may read it. Each fact is stamped with its scope, so what the scope last
   held can be read back from the log. While its component is turned off, it is not polled and what
   it saw is taken away."
-  [ctx component {:keys [name every poll watch]} seen-before owned]
-  (let [seen (atom seen-before)
-        scopes (atom (set owned))
+  [ctx component {:keys [name every poll watch]} seen-before]
+  (let [seen (atom (or seen-before {}))
         record! (:record! ctx)
         timer (atom nil)
         on? #((:on? ctx) (:name component))
         record-scope! (fn [scope facts]
                         (let [{facts* :facts now :seen} (system/diff-scope (get @seen scope) facts)]
                           (swap! seen assoc scope now)
-                          (swap! scopes conj scope)
                           (record! (conj (mapv #(assoc % :scope scope) facts*) {:e name :a "source/error" :v nil}) name)))
         tick ^:async (fn tick []
                (js/clearTimeout @timer)
                (reset! timer (js/setTimeout tick (* 1000 (if (fn? every) (every ctx) (or every 60)))))
                (if-not (on?)
-                 (do (doseq [scope @scopes] (record-scope! scope []))
+                 (do (doseq [scope (keys @seen)] (record-scope! scope []))
                      (record! [{:e name :a "source/error" :v nil}] name))
                  (try
                    (let [{:keys [scope facts]} (js-await (poll ctx))]
                      (record-scope! scope facts))
                    (catch :default e
                      (record! [{:e name :a "source/error" :v (.-message e)}] name)))))]
+    ;; observe! calls at once, and the first poll is below.
     (let [started (atom false)]
       (d/observe! (:db ctx) "setting-fact" (fn [_] (when @started (tick))))
       (reset! started true))
@@ -125,7 +120,7 @@
        "\"squint-cljs/src/squint/edn.js\":\"/squint/edn.js\"}}</script></head><body>"
        "<header id=\"slot-header\"></header><main id=\"slot-main\"></main><div id=\"slot-overlay\"></div>"
        "<script type=\"module\">import {start} from \"/build/platform/page.mjs\";"
-       "start(" (js/JSON.stringify {:token token :components (:components cfg) :config cfg}) ")</script>"
+       "start(" (js/JSON.stringify {:token token :config cfg}) ")</script>"
        "</body></html>"))
 
 (def types {".mjs" "text/javascript" ".js" "text/javascript" ".css" "text/css"})
@@ -192,27 +187,26 @@
         _ (d/transact! (:db sys) log)
         record! (recorder sys)
         token (str (js/crypto.randomUUID))
-        secrets (secret-settings (:components sys))
+        secrets (into {} (map (fn [s] [(:key s) s]) (secret-settings (:components sys))))
         file-secrets (read-edn "secrets.edn")
         app-secrets (atom (read-app-secrets))
-        secret (fn [k] (first (secret-of (first (filter #(= k (:key %)) secrets)) js/process.env @app-secrets file-secrets)))
+        sources #(do {:env-vars js/process.env :app @app-secrets :file-secrets file-secrets})
+        secret (fn [k] (:value (secret-of (get secrets k) (sources))))
         ;; Pages see where each secret was set, never its value.
-        record-sources! #(record! (for [s secrets] {:e "settings" :a (system/setting-attribute (:key s))
-                                                    :v (second (secret-of s js/process.env @app-secrets file-secrets))})
+        record-sources! #(record! (for [[k s] secrets] {:e "settings" :a (system/setting-attribute k) :v (:from (secret-of s (sources)))})
                                   "secrets")
         save-secret! (fn [k v]
-                       (when (some #(= k (:key %)) secrets)
+                       (when (contains? secrets k)
                          (swap! app-secrets (fn [m] (if (seq v) (assoc m k v) (dissoc m k))))
                          (write-app-secrets! @app-secrets)
                          (record-sources!)
-                         (record! [{:e "settings" :a "secrets/changed" :v (js/Date.now)}] "secrets")
+                         (record! [{:e "settings" :a (system/setting-attribute "secrets-changed") :v (js/Date.now)}] "secrets")
                          true))
         ctx (system/context sys record! {:config cfg :secret secret})
-        seen (system/seen-by-scope log)
-        owners (system/scope-owners log)]
+        seen (system/seen-by-source log)]
     (record-sources!)
     (doseq [c (:components sys) s (get-in c [:server :sources])]
-      (run-source! ctx c s seen (keep (fn [[scope from]] (when (= from (:name s)) scope)) owners)))
+      (run-source! ctx c s (get seen (:name s))))
     (system/start-observers! sys :server ctx)
     (.listen (http/createServer (handler cfg sys token record! save-secret!)) (:port cfg) "127.0.0.1"
              #(println (str "Project graph at http://127.0.0.1:" (:port cfg) "/")))))

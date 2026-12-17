@@ -1,5 +1,5 @@
-;; The settings screen: every component's :settings as a form (see system.cljs), opened with SPC s
-;; or the header's button. A change is a fact on the "settings" entity, so it reaches the server
+;; The settings screen: every component's :settings as a form (see system.cljs), opened with Cmd+,
+;; (Ctrl+, off macOS) or the header's button. A change is a fact on the "settings" entity, so it reaches the server
 ;; and every page as soon as it is made. Secrets go to the server alone.
 (ns settings
   (:require ["../platform/system.mjs" :as system]))
@@ -29,43 +29,50 @@
     "pairs" (let [m (parse-pairs (.-value el))] (when (seq m) m))
     (let [s (.trim (.-value el))] (when (seq s) s))))
 
-(def ^:private secret-sources
-  {"env" (fn [s] (str "Set by $" (:env s))) "file" (fn [_] "Set in secrets.edn") "app" (fn [_] "Saved")})
-
-(defn- secret-input [ctx {:keys [key] :as s} source id]
+(defn- secret-input
+  "A secret's value in the page is only where it was set: env, file, app, or nil."
+  [ctx {:keys [key env]} set-in id]
   [:div {:class "secret"}
-   [:span {:class (if source "set" "unset")} (if source ((get secret-sources source) s) "Not set")]
-   (when (not= "env" source)
+   [:span {:class (if set-in "set" "unset")}
+    (case set-in "env" (str "Set by $" env) "file" "Set in secrets.edn" "app" "Saved" "Not set")]
+   (when (not= "env" set-in)
      [:input {:type "password" :id id :data-focus-id id :autocomplete "off"
-              :placeholder (if source "Paste a new key" "Paste the key")
+              :placeholder (if set-in "Paste a new key" "Paste the key")
               :on-change (fn [e] (let [v (.trim (.-value (.-currentTarget e)))]
                                    (when (seq v) ((:save-secret! ctx) key v))))}])
-   (when (= "app" source)
+   (when (= "app" set-in)
      [:button {:type "button" :on-click (fn [] ((:save-secret! ctx) key nil))} "Forget"])])
 
 (defn- field [ctx {:keys [key label type help options placeholder] :as s}]
   (let [v ((:setting ctx) key)
         id (str "setting-" key)
         set-here (some? ((:current ctx) "settings" (system/setting-attribute key)))
-        commit (fn [e] (record-setting! ctx key (value-of type (.-currentTarget e))))]
+        commit (fn [e] (record-setting! ctx key (value-of type (.-currentTarget e))))
+        labelled (fn [control] (list [:label {:for id} label] control))]
     [:div {:class (str "field " type)}
      (case type
        "toggle" [:label [:input {:type "checkbox" :id id :data-focus-id id :checked (true? v) :on-change commit}] " " label]
-       "view" nil
-       [:label {:for id} label])
-     (case type
-       "toggle" nil
        "view" ((:render s) v ctx)
-       "secret" (secret-input ctx s v id)
-       "select" [:select {:id id :data-focus-id id :on-change commit}
-                 (for [[value text] (if (fn? options) (options ctx) options)]
-                   [:option {:value value :selected (= value v)} text])]
-       "pairs" [:textarea {:id id :data-focus-id id :rows 3 :placeholder placeholder :on-change commit} (pairs-text v)]
-       [:input {:id id :data-focus-id id :type (if (= "number" type) "number" "text") :value (if (some? v) v "")
-                :placeholder placeholder :on-change commit}])
+       "secret" (labelled (secret-input ctx s v id))
+       "select" (labelled [:select {:id id :data-focus-id id :on-change commit}
+                           (for [[value text] (if (fn? options) (options ctx) options)]
+                             [:option {:value value :selected (= value v)} text])])
+       "pairs" (labelled [:textarea {:id id :data-focus-id id :rows 3 :placeholder placeholder :on-change commit} (pairs-text v)])
+       (labelled [:input {:id id :data-focus-id id :type (if (= "number" type) "number" "text") :value (if (some? v) v "")
+                          :placeholder placeholder :on-change commit}]))
      (when (and set-here (not (contains? #{"secret" "view"} type)))
        [:button {:type "button" :class "reset" :title "Back to the default" :on-click (fn [] (record-setting! ctx key nil))} "Reset"])
      (when help [:small help])]))
+
+(defn- mac? [] (.includes js/navigator.platform "Mac"))
+
+(defn- on-key
+  "Cmd+, on macOS, Ctrl+, elsewhere, opens the settings, as in most apps; Escape closes them."
+  [ctx e]
+  (cond (and (= "," (.-key e)) (if (mac?) (.-metaKey e) (.-ctrlKey e)))
+        (do (.preventDefault e) (set-open! ctx true))
+        (and (= "Escape" (.-key e)) (true? ((:current ctx) "settings-ui" "settings/open")))
+        (set-open! ctx false)))
 
 (defn- panel [ctx]
   [:section {:class "settings" :role "dialog" :aria-label "Settings"}
@@ -80,9 +87,9 @@
    :rules '[[(settings-open ?o) [settings-ui :settings/open ?o]]]
    :page
    {:sources [{:name "settings-keys"
-               :start (fn [ctx] (js/addEventListener "keydown" (fn [e] (when (= "Escape" (.-key e)) (set-open! ctx false)))))}]
+               :start (fn [ctx] (js/addEventListener "keydown" #(on-key ctx %)))}]
     :views [{:name "settings-button" :slot "header" :watch "settings-open"
-             :render (fn [_ ctx] [:button {:title "SPC s" :on-click (fn [] (set-open! ctx true))} "Settings"])}
+             :render (fn [_ ctx] [:button {:title (if (mac?) "⌘," "Ctrl+,") :on-click (fn [] (set-open! ctx true))} "Settings"])}
             {:name "settings" :slot "overlay" :watch ["settings-open" "setting-fact"]
              :render (fn [{open "settings-open"} ctx] (when (true? (first (first open))) (panel ctx)))}]}
    :css ".settings{position:fixed;inset:0 0 0 auto;width:min(30em,100vw);overflow:auto;z-index:50;padding:16px 20px 40px;background:var(--node);color:var(--ink);border-left:1px solid var(--line);box-shadow:-12px 0 32px rgb(0 0 0/.18)}

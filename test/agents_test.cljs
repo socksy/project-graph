@@ -29,9 +29,9 @@
 (defn ^:async main []
     (js-await (check "kitty opens a detached window in the directory, through open on macOS"
            (fn []
-             (assert/deepEqual (agents/terminal-argv "kitty" true "/bin/zsh" "/repo" ["claude" "--resume" "s1"])
+             (assert/deepEqual (agents/terminal-argv {:terminal "kitty" :mac? true :shell "/bin/zsh"} "/repo" ["claude" "--resume" "s1"])
                                (into ["open" "-na" "kitty" "--args" "--single-instance" "--directory=/repo"] inner))
-             (assert/deepEqual (agents/terminal-argv "kitty" false "/bin/zsh" "/repo" ["claude" "--resume" "s1"])
+             (assert/deepEqual (agents/terminal-argv {:terminal "kitty" :mac? false :shell "/bin/zsh"} "/repo" ["claude" "--resume" "s1"])
                                (into ["kitty" "--single-instance" "--detach" "--directory=/repo"] inner)))))
     (js-await (check "each agent finds skills where it keeps them, and the philosophy file one ships with"
            (fn []
@@ -52,7 +52,11 @@
            (fn [] (assert/equal ((:skill-prompt claude/agent) "grok" "https://pr") "/grok https://pr")
                   (assert/equal ((:skill-prompt codex/agent) "grok" "https://pr") "$grok https://pr"))))
     (js-await (check "a terminal it doesn't know gives no command"
-           (fn [] (assert/equal (agents/terminal-argv "xterm" true "/bin/zsh" "/repo" ["claude"]) nil))))
+           (fn [] (assert/equal (agents/terminal-argv {:terminal "xterm" :mac? true :shell "/bin/zsh"} "/repo" ["claude"]) nil))))
+    (js-await (check "a plan that opens its own window runs without a terminal, from a login shell in its directory"
+           (fn [] (assert/deepEqual (agents/launch-argv {:terminal "kitty" :mac? true :shell "/bin/zsh"}
+                                                        {:own-window true :dir "/repo" :argv ["claude" "--resume" "s1"]})
+                                    inner))))
     (js-await (check "Claude resumes in the desktop app only when that setting is on"
            (fn []
              (assert/deepEqual ((:resume claude/agent) "s1" (fn [_] false)) {:argv ["claude" "--resume" "s1"]})
