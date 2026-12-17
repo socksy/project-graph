@@ -46,8 +46,12 @@
 (defn- field [ctx {:keys [key label type help options placeholder] :as s}]
   (let [v ((:setting ctx) key)
         id (str "setting-" key)
-        set-here (some? ((:current ctx) "settings" (system/setting-attribute key)))
-        commit (fn [e] (record-setting! ctx key (value-of type (.-currentTarget e))))
+        default ((:setting-default ctx) key)
+        same-as-default? (fn [x] (= (js/JSON.stringify x) (js/JSON.stringify default)))
+        ;; Set to what it would be anyway, it follows the default from then on.
+        set-here (and (some? ((:current ctx) "settings" (system/setting-attribute key))) (not (same-as-default? v)))
+        commit (fn [e] (let [x (value-of type (.-currentTarget e))]
+                         (record-setting! ctx key (when-not (same-as-default? x) x))))
         labelled (fn [control] (list [:label {:for id} label] control))]
     [:div {:class (str "field " type)}
      (case type
@@ -75,7 +79,7 @@
         (set-open! ctx false)))
 
 (defn- panel [ctx]
-  [:section {:class "settings" :role "dialog" :aria-label "Settings"}
+  [:section {:class "settings" :role "dialog" :aria-label "Settings" :data-keep-scroll "settings"}
    [:header [:h2 "Settings"] [:button {:type "button" :on-click (fn [] (set-open! ctx false))} "Done"]]
    (for [c (:components ctx) :when (seq (:settings c))]
      [:fieldset [:legend (or (:title c) (:name c))]

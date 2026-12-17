@@ -44,11 +44,13 @@ header,nav{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:
 .view-projects{order:-1;margin-right:auto}
 h1{font:700 22px/1.1 system-ui,sans-serif;margin:0;flex:1 1 16em}
 #find.none{border-color:var(--critical)}
-.mac-app header{position:sticky;top:0;z-index:40;height:52px;flex-wrap:nowrap;gap:4px;padding:0 10px 0 84px;font:13px/1 -apple-system,system-ui,sans-serif;-webkit-user-select:none;user-select:none;background:color-mix(in oklch,var(--canvas) 72%,transparent);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);border-bottom:1px solid light-dark(rgb(0 0 0/.1),rgb(0 0 0/.6))}
-.mac-app header h1{font:600 15px/1 -apple-system,system-ui,sans-serif;flex:1 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mac-app header h1 a{color:inherit;text-decoration:none;cursor:default}
-.mac-app #find{all:revert;font:13px -apple-system,system-ui,sans-serif}
-.mac-app #find{width:13em}
+.mac-app #slot-header{position:sticky;top:0;z-index:40;height:52px;flex-wrap:nowrap;gap:4px;padding:0 10px 0 84px;font:13px/1 -apple-system,system-ui,sans-serif;-webkit-user-select:none;user-select:none;background:color-mix(in oklch,var(--canvas) 72%,transparent);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);border-bottom:1px solid light-dark(rgb(0 0 0/.1),rgb(0 0 0/.6))}
+.mac-app #slot-header h1{font:600 15px/1 -apple-system,system-ui,sans-serif;flex:1 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mac-app #slot-header h1 a{color:inherit;text-decoration:none;cursor:default}
+.mac-app #find{width:13em;height:28px;min-height:0;padding:0 8px 0 26px;border:0;border-radius:7px;font:13px -apple-system,system-ui,sans-serif;color:inherit;background:light-dark(rgb(0 0 0/.06),rgb(255 255 255/.1)) url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none' stroke='%23888' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='6' cy='6' r='4.5'/%3E%3Cpath d='M9.4 9.4 13 13'/%3E%3C/svg%3E\") no-repeat 8px 50%/13px}
+.mac-app #find::placeholder{color:light-dark(rgb(0 0 0/.4),rgb(255 255 255/.4))}
+.mac-app #find:focus{outline:3px solid color-mix(in srgb,AccentColor 45%,transparent);outline-offset:0;background-color:light-dark(rgb(0 0 0/.03),rgb(255 255 255/.06))}
+.mac-app #find.none{box-shadow:inset 0 0 0 1px var(--critical)}
 #find{font:inherit;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--node);color:var(--ink);width:11em}
 h1 a{color:inherit;text-decoration:none}h1 a:hover{text-decoration:underline}
 select,nav button{font:inherit;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--node);color:var(--ink)}

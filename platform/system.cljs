@@ -70,6 +70,11 @@
               (fn? d) (d lookup)
               :else d)))))
 
+(defn setting-default
+  "What a setting would be if the app hadn't set it."
+  [components config current k]
+  ((setting-lookup components config (fn [e a] (when-not (= a (setting-attribute k)) (current e a)))) k))
+
 (defn on-lookup
   "A function from a component's name to whether its sources and commands run."
   [components setting]
@@ -98,6 +103,7 @@
             :q (fn [find clauses] (d/q db find clauses))
             :current current
             :setting setting
+            :setting-default (fn [k] (setting-default (:components sys) (:config more) current k))
             :on? (on-lookup (:components sys) setting)
             :relation (fn [n] (when (d/defined? db n) (:tuples (d/relation db n))))}
            more)))

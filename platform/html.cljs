@@ -42,11 +42,17 @@
 
 (defn render!
   "Replaces el's content with the hiccup, keeping keyboard focus on the element with the same
-  data-focus-id, else the same data-key, if there was one."
+  data-focus-id, else the same data-key, if there was one, and the scroll position of each element
+  with the same data-keep-scroll."
   [el h]
   (let [active js/document.activeElement
-        had-focus (.contains el active)]
+        had-focus (.contains el active)
+        scrolls (vec (map (fn [e] [(.getAttribute e "data-keep-scroll") (.-scrollTop e)])
+                          (.querySelectorAll el "[data-keep-scroll]")))]
     (.replaceChildren el (node h))
+    (doseq [[k top] scrolls]
+      (when-let [e (.querySelector el (str "[data-keep-scroll=\"" (js/CSS.escape k) "\"]"))]
+        (set! (.-scrollTop e) top)))
     (when had-focus
       (some-> (some (fn [attr] (when-let [v (.getAttribute active attr)]
                                  (.querySelector el (str "[" attr "=\"" (js/CSS.escape v) "\"]"))))

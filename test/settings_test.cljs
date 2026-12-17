@@ -31,6 +31,12 @@
        (assert/equal ((lookup {"inbox-name" "Work"} {}) "inbox-name") "Work")
        (assert/equal ((lookup {"inbox-name" "Work"} {["settings" "setting/inbox-name"] "Home"}) "inbox-name") "Home")))
 
+(check "what a setting would be without the app's value: the config file's, else its default"
+  #(let [facts {["settings" "setting/inbox-name"] "Home"}
+         current (fn [e a] (get facts [e a]))]
+     (assert/equal (system/setting-default components {} current "inbox-name") "Inbox")
+     (assert/equal (system/setting-default components {"inbox-name" "Work"} current "inbox-name") "Work")))
+
 (check "a default can depend on other settings: Todoist is on once its key is set"
   #(do (assert/equal ((lookup {} {}) "todoist") false)
        (assert/equal ((lookup {} {["settings" "setting/todoist-key"] "file"}) "todoist") true)
