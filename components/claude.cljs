@@ -66,7 +66,9 @@
                          cached (get @scanned full)]
                      (cond (< (.-mtimeMs st) since) []
                            (= stamp (:stamp cached)) (:facts cached)
-                           :else (let [facts (vec (scan (.basename path file ".jsonl") (.readFileSync fs full "utf8")))]
+                           ;; A transcript we cannot read, such as one a sudo session left owned by root, is skipped.
+                           :else (let [text (try (.readFileSync fs full "utf8") (catch :default _ nil))
+                                       facts (if text (vec (scan (.basename path file ".jsonl") text)) [])]
                                    (swap! scanned assoc full {:stamp stamp :facts facts})
                                    facts))))
                  ;; A subagent's transcript is part of its session, not a session of its own.
