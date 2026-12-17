@@ -893,7 +893,7 @@
 
 (def overlay
   (str "<input id=\"find\" placeholder=\"Search… ( / )\" aria-label=\"Search tickets by key or title\" autocomplete=\"off\">"
-       "<svg id=\"ring\" viewBox=\"-215 -215 430 430\" aria-hidden=\"true\"><g id=\"ring-body\"></g></svg>"
+       "<svg id=\"ring\" viewBox=\"-245 -245 490 490\" aria-hidden=\"true\"><g id=\"ring-body\"></g></svg>"
        "<svg id=\"pie\" viewBox=\"-145 -145 290 290\" aria-hidden=\"true\"><defs><filter id=\"pie-shadow\" x=\"-30%\" y=\"-30%\" width=\"160%\" height=\"160%\"><feDropShadow dx=\"0\" dy=\"8\" stdDeviation=\"10\" flood-color=\"#000\" flood-opacity=\".25\"/></filter></defs><g id=\"pie-body\" filter=\"url(#pie-shadow)\"></g></svg>"
        "<div id=\"keys\" aria-live=\"polite\" hidden></div><aside id=\"peek\" hidden></aside><div id=\"list\" hidden></div>"
        "<div id=\"palette\" hidden><input id=\"palette-input\" placeholder=\"Run a command…\" aria-label=\"Command\" autocomplete=\"off\"><p id=\"palette-for\"></p><div id=\"palette-list\"></div></div>"

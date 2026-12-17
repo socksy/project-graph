@@ -61,13 +61,24 @@
                     (assert/equal (last argv) (.join (vec (map agents/sh-quote inner)) " "))
                     (assert/equal (agents/terminal-argv {:terminal "iterm2" :mac? false :shell "/bin/zsh"} "/repo" ["claude"]) nil)))))
     (js-await (check "a desktop app is opened by its URL with the system's opener, or by its own command from a login shell"
-           (fn [] (let [env {:terminal "app" :mac? true :shell "/bin/zsh"}]
+           (fn [] (let [env {:app? true :terminal "kitty" :mac? true :shell "/bin/zsh"}]
                     (assert/deepEqual (agents/launch-argv env ((get-in codex/agent [:app :resume]) "t1"))
                                       ["open" "codex://threads/t1"])
                     (assert/deepEqual (agents/launch-argv (assoc env :mac? false) ((get-in codex/agent [:app :start]) {:dir "/a b"}))
                                       ["xdg-open" "codex://threads/new?path=%2Fa%20b"])
                     (assert/deepEqual (agents/launch-argv env (assoc ((get-in claude/agent [:app :resume]) "s1") :dir "/repo"))
                                       (into (vec (take 5 inner)) ["sh" "-c" "exec script -q /dev/null \"$@\" </dev/null" "sh" "claude" "--desktop" "--resume" "s1"]))))))
+    (js-await (check "a session Claude's app refuses because it's open elsewhere is opened again in a terminal, and only then"
+           (fn [] (let [p (assoc ((get-in claude/agent [:app :resume]) "s1") :dir "/repo")
+                        refused "Command failed: script\nSession s1 is open in another terminal. Run /desktop there instead."]
+                    (assert/deepEqual (agents/retry-in-terminal p refused) {:argv ["claude" "--resume" "s1"] :dir "/repo"})
+                    (assert/ok (nil? (agents/retry-in-terminal p "Command failed: script\nNo session found")))
+                    (assert/ok (nil? (agents/retry-in-terminal p nil)))
+                    (assert/ok (nil? (agents/retry-in-terminal ((get-in codex/agent [:app :resume]) "t1") refused)))))))
+    (js-await (check "a failure reads as plain text, with what the agent printed and without terminal codes"
+           (fn [] (assert/equal (agents/failure-text "Command failed: script\n"
+                                                     "^D\b\b\u001b[0m\u001b[31mSession s1 is open in another terminal.\u001b[39m\u001b[?25l\r\n")
+                                "Command failed: script\nSession s1 is open in another terminal."))))
     (js-await (check "opencode's app is given the prompt, so it needs no clipboard; Claude's and Codex's apps aren't"
            (fn [] (let [p ((get-in opencode/agent [:app :start]) {:dir "/repo" :prompt "Work on X-1: fix it"})]
                     (assert/equal (:url p) "opencode://new-session?directory=%2Frepo&prompt=Work+on+X-1%3A+fix+it")

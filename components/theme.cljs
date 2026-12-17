@@ -110,7 +110,7 @@ details.lane summary{cursor:pointer}
 #pie text.sub{font-size:10.5px;font-weight:400;fill:var(--sub)}#pie text.hi{fill:var(--canvas)}#pie text.off{opacity:.4}
 #pie .hk{font-weight:800;fill:var(--hot);dominant-baseline:middle}#pie text.hi .hk{fill:inherit}
 #pie .hub{fill:var(--canvas);stroke:var(--line)}#pie .t{font-weight:700;font-size:12px}
-#ring{position:absolute;top:0;left:0;--s:1;width:calc(430px*var(--s));height:calc(430px*var(--s));margin:calc(-215px*var(--s)) 0 0 calc(-215px*var(--s));opacity:0;transform:translateY(8px);transition:opacity .1s,transform .1s ease-in;z-index:9;overflow:visible;pointer-events:none;filter:drop-shadow(0 calc(8px*var(--s)) calc(10px*var(--s)) rgb(0 0 0/.25))}
+#ring{position:absolute;top:0;left:0;--s:1;width:calc(490px*var(--s));height:calc(490px*var(--s));margin:calc(-245px*var(--s)) 0 0 calc(-245px*var(--s));opacity:0;transform:translateY(8px);transition:opacity .1s,transform .1s ease-in;z-index:9;overflow:visible;pointer-events:none;filter:drop-shadow(0 calc(8px*var(--s)) calc(10px*var(--s)) rgb(0 0 0/.25))}
 #ring.on{opacity:1;transform:none;pointer-events:auto;transition:none}
 #ring .w{fill:var(--node);stroke:var(--line);stroke-width:1}
 #ring .grp{fill:color-mix(in oklch,var(--ms) 75%,var(--node));stroke:var(--canvas);stroke-width:2}

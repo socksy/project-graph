@@ -71,7 +71,8 @@
    :enabled-by "github"
    :settings [{:key "github" :type :toggle :label "Show PRs and review requests" :default true}
               {:key "github-token" :type :secret :label "Token" :env "GITHUB_TOKEN" :file [:github :token]
-               :help "Not needed if gh is installed and logged in. A fine-grained token with read access to pull requests works."}]
+               :help (list "Not needed if " [:code "gh"] " is installed and set up. Otherwise GitHub → Settings → Developer settings → "
+                          "Fine-grained tokens, with read-only access to pull requests")}]
    :commands {"open-in-github" {:when (fn [t] (:pr t)) :why (fn [t] (str (:key t) " has no PR")) :run (fn [t] [[:open (get-in t [:pr :url])]])}}
    :schema (merge (into {} (map (fn [a] [a {:audience :user}])
                                 ["pr/number" "pr/title" "pr/state" "pr/checks" "pr/created" "pr/merged" "pr/closed"

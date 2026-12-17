@@ -61,6 +61,8 @@
   [argv]
   (into ["sh" "-c" "exec script -q /dev/null \"$@\" </dev/null" "sh"] argv))
 
+(defn- resume [id] {:argv ["claude" "--resume" id]})
+
 (def agent
   {:id "claude"
    :skills-cli-id "claude-code"
@@ -73,9 +75,11 @@
                        name (into ["--name" name])
                        context (into ["--append-system-prompt" context])
                        prompt (conj prompt))}))
-   :resume (fn [id] {:argv ["claude" "--resume" id]})
+   :resume resume
    ;; --desktop takes no prompt yet.
-   :app {:resume (fn [id] {:argv (in-terminal ["claude" "--desktop" "--resume" id])})
+   ;; It won't take a session that is open somewhere else, the desktop app included.
+   :app {:resume (fn [id] {:argv (in-terminal ["claude" "--desktop" "--resume" id])
+                           :open-elsewhere {:says "is open in another terminal" :then (resume id)}})
          :start (fn [_] {:argv (in-terminal ["claude" "--desktop"])})}})
 
 (def component

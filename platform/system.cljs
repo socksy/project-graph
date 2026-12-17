@@ -16,12 +16,13 @@
 ;;   :title    what the settings call it
 ;;   :settings what can be changed in the app's settings, as
 ;;               [{:key "code-dir" :label "Code folder" :type :text :default nil :help "..."}].
-;;               Types are :text, :number, :toggle, :select (with :options, pairs of value and label,
-;;               or a function of ctx returning them), :pairs (a map edited as "key = value" lines),
+;;               Types are :text, :number, :toggle, :select and :radio (with :options, pairs of value and
+;;               label, or a function of ctx returning them), :pairs (a map edited as "key = value" lines),
 ;;               :secret (with :env, the variable that can set it instead, and :file, its path in
 ;;               secrets.edn) and :view (with :render, a function of the value and ctx, for what a
 ;;               server source finds out and records as the setting's value rather than anything typed). A setting is a fact on the "settings" entity, else the config file's
-;;               value for its key, else :default, which may be a function of the setting lookup.
+;;               value for its key, else :default, which may be a function of the setting lookup. :help
+;;               may be one too, and may be hiccup.
 ;;               A secret's value stays on the server; pages see only where it was set: env, app or file.
 ;;   :enabled-by the key of a :toggle setting that turns the component's sources and commands on and off
 ;;

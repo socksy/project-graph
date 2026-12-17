@@ -6,7 +6,9 @@
 ;;    :start  (fn [{:keys [name prompt context]}]) → {:argv [...] :session id-if-known}
 ;;    :resume (fn [session-id]) → {:argv [...]}
 ;;    :app {:resume (fn [session-id]), :start (fn [{:keys [dir prompt]}])} → {:argv [...]} or {:url "..."},
-;;         with :prompted true when the prompt went with it; how to open it in its desktop app, if it has one
+;;         with :prompted true when the prompt went with it; how to open it in its desktop app, if it has one.
+;;         An app resume may add :open-elsewhere {:says text :then {:argv [...]}}: when its output says
+;;         text, the session is open somewhere the app won't take it from, so :then runs in a terminal
 ;;    :skill-prompt (fn [skill text]) → a prompt that runs the skill on the text
 ;;    :skill-dirs (fn [home]) → where its user-level skills are, each a folder with a SKILL.md
 ;;    :skills-cli-id "claude-code", its name to the skills CLI (npx skills)}
@@ -154,7 +156,9 @@
         {:keys [setting]} ctx]
     {:dir (.homedir os) :argv (install-skills-argv (setting "skills-from") (agents-on ctx) (wanted-skills setting))}))
 
-(defn- in-app? [setting] (= "app" (setting "terminal")))
+(defn- in-app? [setting] (= "app" (setting "open-in")))
+
+
 
 (defn- no-app [agent] {:error (str (:id agent) " has no desktop app to open: pick a terminal in Settings")})
 
@@ -215,10 +219,24 @@
 (defn launch-argv
   "What runs a plan: a URL opened by the system, a desktop app's own command, or a command in a
   new terminal window; nil for a terminal it doesn't know."
-  [{:keys [terminal mac? shell] :as env} {:keys [url dir argv]}]
+  [{:keys [app? mac? shell] :as env} {:keys [url dir argv]}]
   (cond url [(if mac? "open" "xdg-open") url]
-        (= "app" terminal) (in-login-shell shell dir argv)
+        app? (in-login-shell shell dir argv)
         :else (terminal-argv env dir argv)))
+
+(defn retry-in-terminal
+  "What to run in a terminal instead, when a desktop app refused a session because it is open
+  somewhere else; nil otherwise."
+  [plan error]
+  (let [{:keys [says then]} (:open-elsewhere plan)]
+    (when (and says error (.includes error says))
+      (assoc then :dir (:dir plan)))))
+
+(defn failure-text
+  "Why a command failed, as plain text. Node's message carries stderr; agents run under script(1)
+  say why on stdout instead, with terminal codes."
+  [message stdout]
+  (.trim (.replaceAll (str message stdout) (js/RegExp. "\\^D\\x08*|\\x1b\\[[0-9;?]*[A-Za-z]|[\\x00-\\x08\\r]" "g") "")))
 
 (defn- ^:async copy! [text mac?]
   (let [{:keys [execFile]} (js-await (js/import "node:child_process"))]
@@ -226,7 +244,8 @@
 
 (defn- ^:async run! [argv]
   (let [{:keys [execFile]} (js-await (js/import "node:child_process"))]
-    (js-await (js/Promise. (fn [ok] (execFile (first argv) (vec (rest argv)) (fn [err _ stderr] (ok (when err (.trim (str stderr (.-message err))))))))))))
+    (js-await (js/Promise. (fn [ok] (execFile (first argv) (vec (rest argv))
+                                     (fn [err stdout] (ok (when err (failure-text (.-message err) stdout))))))))))
 
 (defn- skills-view
   "Which skills each agent has, and a button that installs the missing ones in a terminal."
@@ -265,16 +284,20 @@
    :settings [{:key "agent" :type :select :label "New sessions use" :default "claude"
                :options (fn [ctx] (for [c (:components ctx) :when (and (:agent c) ((:on? ctx) (:name c)))]
                                     [(:id (:agent c)) (:title c)]))}
-              {:key "terminal" :type :select :label "Open them in" :default "ghostty"
+              {:key "open-in" :type :radio :label "Open them in"
+               :default "terminal"
                :options (fn [_] (let [p js/navigator.platform]
-                                  [["ghostty" "Ghostty"] ["kitty" "kitty"] ["iterm2" "iTerm2"]
+                                  [["terminal" "Terminal"]
                                    ["app" (cond (.includes p "Mac") "macOS App" (.includes p "Win") "Windows App" :else "Linux App")]]))
-               :help "A desktop app that can't be given the prompt gets it on your clipboard, to paste."}
+               :help (fn [setting] (when (= "app" (setting "open-in"))
+                                     "A desktop app that can't be given the prompt gets it on your clipboard, to paste."))}
+              {:key "terminal" :type :select :label "Terminal" :default "ghostty"
+               :options [["ghostty" "Ghostty"] ["kitty" "kitty"] ["iterm2" "iTerm2"]]}
               {:key "code-dir" :type :text :label "Code folder" :placeholder "~/code"
                :help "Where repos are cloned, as folder/repo or folder/owner/repo"}
               {:key "repos" :type :pairs :label "Repos cloned elsewhere" :placeholder "owner/name = /path/to/checkout"}
-              {:key "philosophy-file" :type :text :label "File to read first" :default (fn [setting] (:philosophy (setting "skills-status")))
-               :help "Every new session is asked to read it before changing code. The design notes that come with the skills, once they're installed."}
+              {:key "philosophy-file" :type :text :label "Instructions file" :default (fn [setting] (:philosophy (setting "skills-status")))
+               :help "Each new session is told to read and follow it, like a CLAUDE.md or AGENTS.md. Until you set one, it's the one the skills install."}
               {:key "review-skill" :type :text :label "Review a PR with the skill" :default "simpler-review"}
               {:key "explain-skill" :type :text :label "Explain a PR with the skill" :default "grok"}
               {:key "skills" :type :text :label "Other skills to install" :default "simpler"}
@@ -302,12 +325,21 @@
              [(get-else ?s :session/title "") ?title] [(get-else ?s :session/branch "") ?branch]
              [(get-else ?s :session/agent "claude") ?agent]]
             [(request-waiting ?r) [?r :request/verb _] (not [?r :request/outcome _])]
+            [(terminal-set-to-app ?v) [settings :setting/terminal ?v] [(= ?v "app")]]
             [(request-outcome ?r ?outcome) [?r :request/outcome ?outcome]]
             [(skills-install ?r ?at) [?r :request/verb "install-skills"] [?r :request/at ?at]]]
    :server
    {:sources
-    ;; Recorded as a setting nobody sets by hand, so the settings screen and the defaults can read it.
-    [{:name "skills" :watch "skills-install"
+    ;; "Open them in" was once the terminal setting, with the desktop app as one of its terminals.
+    ;; A source rather than an observer, as it must also move a value saved before the server started.
+    [{:name "terminal-setting" :watch "terminal-set-to-app" :every 3600
+      :poll (fn [ctx]
+              (when (= "app" ((:setting ctx) "terminal"))
+                ((:record! ctx) [{:e "settings" :a "setting/open-in" :v "app"}
+                                 {:e "settings" :a "setting/terminal" :v nil}] "agents"))
+              {:scope "terminal-setting" :facts []})}
+     ;; Recorded as a setting nobody sets by hand, so the settings screen and the defaults can read it.
+     {:name "skills" :watch "skills-install"
       ;; Often for a while after you ask to install them, as the install runs in a terminal the app
       ;; hears nothing back from.
       :every (fn [ctx] (system/run-every {:fast 2 :slow 30 :for 600 :asked-at (map second ((:relation ctx) "skills-install"))}
@@ -325,12 +357,16 @@
                (let [p (js-await (plan ctx r))
                      os (js-await (js/import "node:os"))
                      ;; Not $SHELL: inside nix develop that is nix's bash, whose login PATH can find an older agent.
-                     env {:terminal ((:setting ctx) "terminal") :mac? (= "darwin" js/process.platform)
+                     env {:app? (in-app? (:setting ctx)) :terminal ((:setting ctx) "terminal") :mac? (= "darwin" js/process.platform)
                           :shell (or (.-shell (.userInfo os)) "/bin/sh")}
                      argv (when-not (:error p) (launch-argv env p))
-                     error (or (:error p)
+                     tried (or (:error p)
                                (when-not argv (str "Can't open sessions in " (:terminal env)))
                                (js-await (run! argv)))
+                     retry (retry-in-terminal p tried)
+                     error (if retry
+                             (js-await (run! (launch-argv (assoc env :app? false) retry)))
+                             tried)
                      copied (when (and (not error) (:clipboard p)) (nil? (js-await (copy! (:clipboard p) (:mac? env)))))]
                  ((:record! ctx) (cond-> [{:e r :a "request/outcome" :v (if error (str "error: " error) "launched")}]
                                    (and (not error) (:session p)) (conj {:e r :a "request/session" :v (:session p)})

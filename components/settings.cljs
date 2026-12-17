@@ -52,15 +52,22 @@
         set-here (and (some? ((:current ctx) "settings" (system/setting-attribute key))) (not (same-as-default? v)))
         commit (fn [e] (let [x (value-of type (.-currentTarget e))]
                          (record-setting! ctx key (when-not (same-as-default? x) x))))
-        labelled (fn [control] (list [:label {:for id} label] control))]
+        labelled (fn [control] (list [:label {:for id} label] control))
+        choices (if (fn? options) (options ctx) options)
+        help (if (fn? help) (help (:setting ctx)) help)]
     [:div {:class (str "field " type)}
      (case type
        "toggle" [:label [:input {:type "checkbox" :id id :data-focus-id id :checked (true? v) :on-change commit}] " " label]
        "view" ((:render s) v ctx)
        "secret" (labelled (secret-input ctx s v id))
        "select" (labelled [:select {:id id :data-focus-id id :on-change commit}
-                           (for [[value text] (if (fn? options) (options ctx) options)]
+                           (for [[value text] choices]
                              [:option {:value value :selected (= value v)} text])])
+       "radio" [:div {:role "radiogroup" :aria-label label}
+                [:span label]
+                (for [[value text] choices]
+                  [:label [:input {:type "radio" :name id :id (str id "-" value) :data-focus-id (str id "-" value)
+                                   :value value :checked (= value v) :on-change commit}] " " text])]
        "pairs" (labelled [:textarea {:id id :data-focus-id id :rows 3 :placeholder placeholder :on-change commit} (pairs-text v)])
        (labelled [:input {:id id :data-focus-id id :type (if (= "number" type) "number" "text") :value (if (some? v) v "")
                           :placeholder placeholder :on-change commit}]))
@@ -102,9 +109,9 @@
 .settings fieldset{border:0;border-top:1px solid var(--line);margin:12px 0 0;padding:10px 0 0;display:grid;gap:12px}
 .settings legend{font-weight:700;padding:0 6px 0 0}
 .settings .field{display:grid;gap:4px}
-.settings .field.toggle label{display:flex;gap:6px;align-items:center}
-.settings small{color:var(--sub);font-size:12px}
-.settings input:not([type=checkbox]),.settings select,.settings textarea{font:inherit;min-height:34px;padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:var(--canvas);color:var(--ink);width:100%}
+.settings .field.toggle label{display:flex;gap:6px;align-items:center}.settings [role=radiogroup]{display:flex;flex-wrap:wrap;gap:4px 16px}.settings [role=radiogroup] span{flex-basis:100%}.settings [role=radiogroup] label{display:flex;gap:6px;align-items:center;white-space:nowrap}.settings [role=radiogroup] input{margin:0}
+.settings small{color:var(--sub);font-size:12px}.settings small code{font:11.5px ui-monospace,Menlo,monospace;color:var(--ink);background:var(--canvas);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+.settings input:not([type=checkbox]):not([type=radio]),.settings select,.settings textarea{font:inherit;min-height:34px;padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:var(--canvas);color:var(--ink);width:100%}.settings select{appearance:none;cursor:pointer;padding-right:28px;background-image:linear-gradient(45deg,transparent 50%,var(--sub) 50%),linear-gradient(135deg,var(--sub) 50%,transparent 50%);background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%;background-size:5px 5px;background-repeat:no-repeat}
 .settings textarea{font-family:ui-monospace,monospace;font-size:13px}
 .settings .secret{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .settings .secret .set{color:var(--sub)}.settings .secret .unset{color:var(--critical)}
