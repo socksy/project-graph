@@ -8,6 +8,6 @@
    :title "Project graph"
    ;; Components, as paths without .cljs: components/ are shared ones, mine/ are your own
    :components ["components/theme" "components/tickets" "components/linear" "components/github"
-                "components/agents" "components/claude" "components/codex" "components/todoist"
+                "components/agents" "components/claude" "components/codex" "components/opencode" "components/todoist"
                 "components/sources" "components/folds" "components/progress" "components/board"
                 "components/menus" "components/zoom" "components/settings"]})

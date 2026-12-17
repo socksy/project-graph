@@ -4,7 +4,9 @@
 ;;
 ;;   {:id "claude"
 ;;    :start  (fn [{:keys [name prompt context]}]) → {:argv [...] :session id-if-known}
-;;    :resume (fn [session-id setting]) → {:argv [...] :own-window true-if-it-opens-its-own}
+;;    :resume (fn [session-id]) → {:argv [...]}
+;;    :app {:resume (fn [session-id]), :start (fn [{:keys [dir prompt]}])} → {:argv [...]} or {:url "..."},
+;;         with :prompted true when the prompt went with it; how to open it in its desktop app, if it has one
 ;;    :skill-prompt (fn [skill text]) → a prompt that runs the skill on the text
 ;;    :skill-dirs (fn [home]) → where its user-level skills are, each a folder with a SKILL.md
 ;;    :skills-cli-id "claude-code", its name to the skills CLI (npx skills)}
@@ -61,21 +63,29 @@
   [shell dir argv]
   (into [shell "-lic" "cd \"$1\" || exit 1; shift; exec \"$@\"" "sh" dir] argv))
 
+(defn- osascript [lines & args] (into (into ["osascript"] (mapcat (fn [l] ["-e" l]) lines)) args))
+
 (def ^:private ghostty-applescript
   ["on run argv" "tell application \"Ghostty\"" "set cfg to new surface configuration"
    "set initial working directory of cfg to item 1 of argv" "set command of cfg to item 2 of argv"
    "new window with configuration cfg" "activate" "end tell" "end run"])
 
+(def ^:private iterm-applescript
+  ["on run argv" "tell application \"iTerm\"" "create window with default profile command (item 1 of argv)"
+   "activate" "end tell" "end run"])
+
 (defn terminal-argv
   "Opens argv in dir in a new window of a terminal, or nil for a terminal it doesn't know.
   Ghostty: the running one, through AppleScript on macOS, the single-instance app elsewhere.
   kitty: a window in a kitty that was also started with --single-instance, else a new kitty;
-  detached, so the command returns, and on macOS through open, as kitty's docs advise."
+  detached, so the command returns, and on macOS through open, as kitty's docs advise.
+  iTerm2: a new window, through AppleScript, on macOS only."
   [{:keys [terminal mac? shell]} dir argv]
-  (let [inner (in-login-shell shell dir argv)]
+  (let [inner (in-login-shell shell dir argv)
+        command-line (.join (vec (map sh-quote inner)) " ")]
     (cond
-      (and (= "ghostty" terminal) mac?) (into (into ["osascript"] (mapcat (fn [l] ["-e" l]) ghostty-applescript))
-                                              [dir (.join (vec (map sh-quote inner)) " ")])
+      (and (= "ghostty" terminal) mac?) (osascript ghostty-applescript dir command-line)
+      (and (= "iterm2" terminal) mac?) (osascript iterm-applescript command-line)
       (= "ghostty" terminal) (into ["ghostty" (str "--working-directory=" dir) "-e"] inner)
       (and (= "kitty" terminal) mac?) (into ["open" "-na" "kitty" "--args" "--single-instance" (str "--directory=" dir)] inner)
       (= "kitty" terminal) (into ["kitty" "--single-instance" "--detach" (str "--directory=" dir)] inner))))
@@ -144,13 +154,19 @@
         {:keys [setting]} ctx]
     {:dir (.homedir os) :argv (install-skills-argv (setting "skills-from") (agents-on ctx) (wanted-skills setting))}))
 
+(defn- in-app? [setting] (= "app" (setting "terminal")))
+
+(defn- no-app [agent] {:error (str (:id agent) " has no desktop app to open: pick a terminal in Settings")})
+
 (defn- plan-resume [ctx s]
   (let [{:keys [current setting]} ctx
         cwd (current s "session/cwd")
-        agent (agent-by-id ctx (or (current s "session/agent") "claude"))]
+        agent (agent-by-id ctx (or (current s "session/agent") "claude"))
+        resume (if (in-app? setting) (get-in agent [:app :resume]) (:resume agent))]
     (cond (nil? cwd) {:error "Unknown session"}
           (nil? agent) {:error "That session's agent is turned off in Settings"}
-          :else (assoc ((:resume agent) s setting) :dir cwd))))
+          (nil? resume) (no-app agent)
+          :else (assoc (resume s) :dir cwd))))
 
 (defn- ^:async plan-ticket
   "A new session about a ticket, or in the repo when there is no ticket."
@@ -164,7 +180,13 @@
         philosophy (setting "philosophy-file")
         ticket {:key k :title (current k "ticket/title") :url (current k "ticket/url")
                 :description (current k "ticket/description") :branch (current k "ticket/branch")}
-        fresh (fn [label opts] (assoc ((:start agent) (assoc opts :name (when k (str k " " label)))) :dir dir))
+        fresh (fn [label {:keys [prompt context] :as opts}]
+                (if (in-app? setting)
+                  (if-let [start (get-in agent [:app :start])]
+                    (let [p (start {:dir dir :prompt (or prompt context)})]
+                      (assoc p :dir dir :clipboard (when-not (:prompted p) (or prompt context))))
+                    (no-app agent))
+                  (assoc ((:start agent) (assoc opts :name (when k (str k " " label)))) :dir dir)))
         skill (setting (get pr-skills verb))]
     (cond
       (nil? dir) {:error (str "No local checkout found" (when k (str " for " k)))}
@@ -191,10 +213,16 @@
       (js-await (plan-ticket ctx verb (current r "request/ticket"))))))
 
 (defn launch-argv
-  "What runs a plan: its own command when it opens its own window, else that command in a new
-  terminal window; nil for a terminal it doesn't know."
-  [{:keys [shell] :as env} {:keys [own-window dir argv]}]
-  (if own-window (in-login-shell shell dir argv) (terminal-argv env dir argv)))
+  "What runs a plan: a URL opened by the system, a desktop app's own command, or a command in a
+  new terminal window; nil for a terminal it doesn't know."
+  [{:keys [terminal mac? shell] :as env} {:keys [url dir argv]}]
+  (cond url [(if mac? "open" "xdg-open") url]
+        (= "app" terminal) (in-login-shell shell dir argv)
+        :else (terminal-argv env dir argv)))
+
+(defn- ^:async copy! [text mac?]
+  (let [{:keys [execFile]} (js-await (js/import "node:child_process"))]
+    (js-await (js/Promise. (fn [ok] (.end (.-stdin (execFile (if mac? "pbcopy" "wl-copy") (fn [err] (ok err)))) text))))))
 
 (defn- ^:async run! [argv]
   (let [{:keys [execFile]} (js-await (js/import "node:child_process"))]
@@ -238,7 +266,8 @@
                :options (fn [ctx] (for [c (:components ctx) :when (and (:agent c) ((:on? ctx) (:name c)))]
                                     [(:id (:agent c)) (:title c)]))}
               {:key "terminal" :type :select :label "Open them in" :default "ghostty"
-               :options [["ghostty" "Ghostty"] ["kitty" "kitty"]]}
+               :options [["ghostty" "Ghostty"] ["kitty" "kitty"] ["iterm2" "iTerm2"] ["app" "Each agent's desktop app"]]
+               :help "A desktop app that can't be given the prompt gets it on your clipboard, to paste."}
               {:key "code-dir" :type :text :label "Code folder" :placeholder "~/code"
                :help "Where repos are cloned, as folder/repo or folder/owner/repo"}
               {:key "repos" :type :pairs :label "Repos cloned elsewhere" :placeholder "owner/name = /path/to/checkout"}
@@ -253,7 +282,7 @@
               {:key "session-days" :type :number :label "Days of sessions to read" :default 60}]
    :schema (merge (into {} (map (fn [a] [a {:audience :user}])
                                 ["session/agent" "session/branch" "session/start" "session/end" "session/title" "session/cwd"
-                                 "request/verb" "request/ticket" "request/session" "request/outcome" "request/at"
+                                 "request/verb" "request/ticket" "request/session" "request/outcome" "request/at" "request/note"
                                  "unrelated/session" "unrelated/ticket"]))
                   {"session/branch-keys" {:audience :user :many true}
                    "session/mentions" {:audience :user :many true}})
@@ -299,7 +328,9 @@
                      argv (when-not (:error p) (launch-argv env p))
                      error (or (:error p)
                                (when-not argv (str "Can't open sessions in " (:terminal env)))
-                               (js-await (run! argv)))]
+                               (js-await (run! argv)))
+                     copied (when (and (not error) (:clipboard p)) (nil? (js-await (copy! (:clipboard p) (:mac? env)))))]
                  ((:record! ctx) (cond-> [{:e r :a "request/outcome" :v (if error (str "error: " error) "launched")}]
-                                   (and (not error) (:session p)) (conj {:e r :a "request/session" :v (:session p)}))
+                                   (and (not error) (:session p)) (conj {:e r :a "request/session" :v (:session p)})
+                                   copied (conj {:e r :a "request/note" :v "The prompt is on your clipboard: paste it to start"}))
                   "agents")))}]}})

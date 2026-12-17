@@ -60,7 +60,10 @@
                      ;; -c reads a TOML value, and a JSON string is a TOML basic string.
                      context (into ["-c" (str "developer_instructions=" (js/JSON.stringify context))])
                      prompt (conj prompt))})
-   :resume (fn [id _] {:argv ["codex" "resume" id]})})
+   :resume (fn [id] {:argv ["codex" "resume" id]})
+   ;; The links `codex app` and the CLI's own thread links use.
+   :app {:resume (fn [id] {:url (str "codex://threads/" id)})
+         :start (fn [{:keys [dir]}] {:url (str "codex://threads/new?path=" (js/encodeURIComponent dir))})}})
 
 (def component
   {:name "codex"

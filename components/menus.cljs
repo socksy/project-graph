@@ -810,7 +810,9 @@
                        (when (= "list" (:mode @state)) (show! @state))
                        nil)}]
     :observers [{:watch "request-outcome"
-                 :added (fn [[r outcome] _]
+                 :added (fn [[r outcome] ctx]
                           (when-let [{:keys [verb key]} (get-in @env [:asked r])]
-                            (toast (if (= outcome "launched") (str "Opened " verb (when key (str " for " key)))
+                            (toast (if (= outcome "launched")
+                                     (str "Opened " verb (when key (str " for " key))
+                                          (some->> ((:current ctx) r "request/note") (str ". ")))
                                        (.replace outcome "error: " "")))))}]}})

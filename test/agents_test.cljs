@@ -6,7 +6,8 @@
             ["node:zlib" :as zlib]
             ["./components/agents.mjs" :as agents]
             ["./components/claude.mjs" :as claude]
-            ["./components/codex.mjs" :as codex]))
+            ["./components/codex.mjs" :as codex]
+            ["./components/opencode.mjs" :as opencode]))
 
 (def failures (atom 0))
 
@@ -50,18 +51,40 @@
                                      "--skill" "simpler" "--skill" "grok"]))))
     (js-await (check "Claude runs a skill as /name, Codex as $name"
            (fn [] (assert/equal ((:skill-prompt claude/agent) "grok" "https://pr") "/grok https://pr")
-                  (assert/equal ((:skill-prompt codex/agent) "grok" "https://pr") "$grok https://pr"))))
+                  (assert/equal ((:skill-prompt codex/agent) "grok" "https://pr") "$grok https://pr")
+                  (assert/equal ((:skill-prompt opencode/agent) "grok" "https://pr") "@grok https://pr"))))
     (js-await (check "a terminal it doesn't know gives no command"
            (fn [] (assert/equal (agents/terminal-argv {:terminal "xterm" :mac? true :shell "/bin/zsh"} "/repo" ["claude"]) nil))))
-    (js-await (check "a plan that opens its own window runs without a terminal, from a login shell in its directory"
-           (fn [] (assert/deepEqual (agents/launch-argv {:terminal "kitty" :mac? true :shell "/bin/zsh"}
-                                                        {:own-window true :dir "/repo" :argv ["claude" "--resume" "s1"]})
-                                    inner))))
-    (js-await (check "Claude resumes in the desktop app only when that setting is on"
-           (fn []
-             (assert/deepEqual ((:resume claude/agent) "s1" (fn [_] false)) {:argv ["claude" "--resume" "s1"]})
-             (assert/deepEqual ((:resume claude/agent) "s1" (fn [k] (= k "claude-desktop")))
-                               {:argv ["claude" "--desktop" "--resume" "s1"] :own-window true}))))
+    (js-await (check "iTerm2 opens a new window running the command line, on macOS only"
+           (fn [] (let [argv (agents/terminal-argv {:terminal "iterm2" :mac? true :shell "/bin/zsh"} "/repo" ["claude" "--resume" "s1"])]
+                    (assert/equal (first argv) "osascript")
+                    (assert/equal (last argv) (.join (vec (map agents/sh-quote inner)) " "))
+                    (assert/equal (agents/terminal-argv {:terminal "iterm2" :mac? false :shell "/bin/zsh"} "/repo" ["claude"]) nil)))))
+    (js-await (check "a desktop app is opened by its URL with the system's opener, or by its own command from a login shell"
+           (fn [] (let [env {:terminal "app" :mac? true :shell "/bin/zsh"}]
+                    (assert/deepEqual (agents/launch-argv env ((get-in codex/agent [:app :resume]) "t1"))
+                                      ["open" "codex://threads/t1"])
+                    (assert/deepEqual (agents/launch-argv (assoc env :mac? false) ((get-in codex/agent [:app :start]) {:dir "/a b"}))
+                                      ["xdg-open" "codex://threads/new?path=%2Fa%20b"])
+                    (assert/deepEqual (agents/launch-argv env (assoc ((get-in claude/agent [:app :resume]) "s1") :dir "/repo"))
+                                      (into (vec (take 5 inner)) ["claude" "--desktop" "--resume" "s1"]))))))
+    (js-await (check "opencode's app is given the prompt, so it needs no clipboard; Claude's and Codex's apps aren't"
+           (fn [] (let [p ((get-in opencode/agent [:app :start]) {:dir "/repo" :prompt "Work on X-1: fix it"})]
+                    (assert/equal (:url p) "opencode://new-session?directory=%2Frepo&prompt=Work+on+X-1%3A+fix+it")
+                    (assert/equal (:prompted p) true)
+                    (assert/ok (not (:prompted ((get-in codex/agent [:app :start]) {:dir "/repo" :prompt "x"}))))
+                    (assert/ok (not (:prompted ((get-in claude/agent [:app :start]) {:dir "/repo" :prompt "x"}))))))))
+    (js-await (check "an opencode session is started with an id chosen up front, so the request links to it"
+           (fn [] (let [{:keys [session argv]} ((:start opencode/agent) {:prompt "go"})]
+                    (assert/ok (.startsWith session "ses_"))
+                    (assert/deepEqual argv ["opencode" "--session" session "--prompt" "go"])))))
+    (js-await (check "an opencode session row gives its place, times and title, which says what it is about"
+           (fn [] (let [facts (opencode/session-facts {:id "ses_1" :title "Fix ABC-7 retries" :directory "/repo"
+                                                       :time_created 0 :time_updated 60000})]
+                    (assert/equal (fact facts "session/agent") "opencode")
+                    (assert/equal (fact facts "session/cwd") "/repo")
+                    (assert/deepEqual (fact facts "session/mentions") ["ABC-7"])
+                    (assert/equal (fact facts "session/end") "1970-01-01T00:01:00.000Z")))))
     (js-await (check "Codex is told its context as a TOML string, then the prompt"
            (fn [] (assert/deepEqual (:argv ((:start codex/agent) {:context "About \"X-1\"\nline" :prompt "go"}))
                                     ["codex" "-c" "developer_instructions=\"About \\\"X-1\\\"\\nline\"" "go"]))))

@@ -66,19 +66,17 @@
                        name (into ["--name" name])
                        context (into ["--append-system-prompt" context])
                        prompt (conj prompt))}))
-   :resume (fn [id setting]
-             (if (setting "claude-desktop")
-               {:argv ["claude" "--desktop" "--resume" id] :own-window true}
-               {:argv ["claude" "--resume" id]}))})
+   :resume (fn [id] {:argv ["claude" "--resume" id]})
+   ;; --desktop takes no prompt yet.
+   :app {:resume (fn [id] {:argv ["claude" "--desktop" "--resume" id]})
+         :start (fn [_] {:argv ["claude" "--desktop"]})}})
 
 (def component
   {:name "claude"
    :title "Claude Code"
    :agent agent
    :enabled-by "claude"
-   :settings [{:key "claude" :type :toggle :label "Show Claude Code sessions" :default true}
-              {:key "claude-desktop" :type :toggle :label "Resume them in the Claude desktop app" :default false
-               :help "Needs Claude Code 2.1.285 or later and a Claude subscription. New sessions still open in the terminal."}]
+   :settings [{:key "claude" :type :toggle :label "Show Claude Code sessions" :default true}]
    :server
    {:sources
     [{:name "claude-sessions" :every 15

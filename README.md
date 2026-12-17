@@ -1,6 +1,6 @@
 # project-graph
 
-A small platform for local, live views of your work, and a set of components built on it that show a project as a graph: milestones, what blocks what, whose tickets are whose, how far along it is, and which Claude Code or Codex sessions belong to each ticket. From any ticket you can resume or start a session, have one review or explain its PR with the [`simpler-review`](https://github.com/socksy/agent-skills) and [`grok`](https://github.com/socksy/agent-skills) skills, or open it in Linear, GitHub or Todoist.
+A small platform for local, live views of your work, and a set of components built on it that show a project as a graph: milestones, what blocks what, whose tickets are whose, how far along it is, and which Claude Code, Codex or opencode sessions belong to each ticket. From any ticket you can resume or start a session, have one review or explain its PR with the [`simpler-review`](https://github.com/socksy/agent-skills) and [`grok`](https://github.com/socksy/agent-skills) skills, or open it in Linear, GitHub or Todoist.
 
 ![Progress, milestones and your tickets](docs/overview.png)
 
@@ -23,9 +23,9 @@ Click a ticket for the pie menu, or press `SPC` for the keyboard ring, where eac
 nix run . -- --open
 ```
 
-Then press `SPC s`, or click Settings, and paste a Linear API key. Everything else is there too: which agent new sessions use, whether they open in Ghostty or kitty, where your repos are, and the Todoist key if you use it (Todoist stays off until it has one). Settings are kept with the app's other state in `~/.local/state/project-graph/`; API keys go in a file of their own there that only you can read, and are never sent to the page.
+Then press `SPC s`, or click Settings, and paste a Linear API key. Everything else is there too: which agent new sessions use, whether they open in Ghostty, kitty, iTerm2 or each agent's desktop app, where your repos are, and the Todoist key if you use it (Todoist stays off until it has one). Settings are kept with the app's other state in `~/.local/state/project-graph/`; API keys go in a file of their own there that only you can read, and are never sent to the page.
 
-`nix run .` brings node, Squint and the `gh` CLI; `nix develop` gives a shell with them and the Rust tools for the app. You also need `gh auth login` done once, Ghostty or kitty for launching sessions, and Claude Code or Codex. Sessions from either show up when their folders exist (`~/.claude/projects`, `$CODEX_HOME/sessions`); each can be turned off in the settings.
+`nix run .` brings node, Squint and the `gh` CLI; `nix develop` gives a shell with them and the Rust tools for the app. You also need `gh auth login` done once, Ghostty, kitty or iTerm2 for launching sessions (or the agents' desktop apps), and Claude Code, Codex or opencode. Sessions from each show up when it has any (`~/.claude/projects`, `$CODEX_HOME/sessions`, opencode's database); each can be turned off in the settings. A desktop app that can't be handed a prompt, as Claude's and Codex's can't yet, gets it on your clipboard to paste.
 
 The settings also show which of the skills each agent has, and an Install button that runs [`npx skills add socksy/agent-skills`](https://github.com/socksy/agent-skills) in a terminal for every agent you use, so you can answer its questions there. They bring the design notes new sessions are asked to read, too. Point "Install skills from" and the skill names at other skills if you'd rather.
 
@@ -54,8 +54,8 @@ The platform (`platform/`) knows nothing about projects. Everything else is a co
 | `tickets` | the shape of project and ticket data, whichever tracker it comes from, and the project picker |
 | `linear` | Linear as a source of tickets |
 | `github` | PR state for linked PRs, and PRs waiting on your review |
-| `agents` | which sessions are about which tickets, and starting or resuming them in Ghostty or kitty |
-| `claude`, `codex` | each agent's sessions, read from its transcripts, and how to run it |
+| `agents` | which sessions are about which tickets, and starting or resuming them in a terminal or a desktop app |
+| `claude`, `codex`, `opencode` | each agent's sessions, read from its transcripts, and how to run it |
 | `todoist` | the Todoist task for each ticket, and your inbox |
 | `settings` | the settings screen, drawn from every component's `:settings` |
 | `progress` | the burn-up chart and milestone meters |
