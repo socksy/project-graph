@@ -20,6 +20,9 @@ compile "$repo/platform/datalog.cljs" "$out/platform/datalog.mjs"
 compile "$repo/platform/system.cljs" "$out/platform/system.mjs"
 compile "$repo/components/tickets.cljs" "$out/components/tickets.mjs"
 compile "$repo/components/claude.cljs" "$out/components/claude.mjs"
+compile "$repo/components/agents.cljs" "$out/components/agents.mjs"
+compile "$repo/components/codex.cljs" "$out/components/codex.mjs"
+compile "$repo/components/settings.cljs" "$out/components/settings.mjs"
 for t in "$repo"/test/*_test.cljs; do
   name=$(basename "$t" .cljs)
   compile "$t" "$out/$name.mjs"

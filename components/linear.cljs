@@ -23,9 +23,10 @@
          attachments(first: 5) { nodes { url } } } } } }"))
 
 (defn- ^:async graphql [ctx query variables]
-  (let [res (js-await (js/fetch "https://api.linear.app/graphql"
+  (let [key (or ((:secret ctx) "linear-key") (throw (js/Error. "No API key yet: add one in Settings (SPC s)")))
+        res (js-await (js/fetch "https://api.linear.app/graphql"
                                 #js {:method "POST"
-                                     :headers #js {"Authorization" (get-in ctx [:secrets :linear])
+                                     :headers #js {"Authorization" key
                                                    "Content-Type" "application/json"}
                                      :body (js/JSON.stringify {:query query :variables variables})}))
         body (js-await (.json res))]
@@ -98,6 +99,9 @@
 
 (def component
   {:name "linear"
+   :title "Linear"
+   :settings [{:key "linear-key" :type :secret :label "API key" :env "linear_api_key" :file [:linear :api-key]
+               :help "Linear → Settings → Security & access → Personal API keys"}]
    :commands {"open-in-linear" {:when (fn [t] (= "issue" (:kind t))) :why "A PR has no Linear issue" :run (fn [t] [[:open (:url t)]])}}
    :server
    {:sources

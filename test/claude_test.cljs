@@ -27,7 +27,7 @@
                       (set! (.-HOME js/process.env) home))
                 claude (js-await (js/import "./components/claude.mjs"))
                 poll (:poll (first (get-in (.-component claude) [:server :sources])))
-                result (js-await (poll {:config {}}))
+                result (js-await (poll {:setting (fn [k] (get {"session-days" 60} k))}))
                 ids (set (map :e (:facts result)))]
             (assert/ok (contains? ids "readable") (str "facts were for " (vec ids)))
             (assert/ok (not (contains? ids "locked"))))))

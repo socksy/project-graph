@@ -19,21 +19,21 @@
 ;; A :name or :sub is a string, or a function of the ticket.
 (def slices
   [{:name (fn [t] (if (seq (:sessions t)) "Resume" "Start")) :sub session-sub :cmd "agent-resume-or-start" :hotkey "r" :angle (at 0)}
-   {:name "Explain" :sub "/grok" :cmd "pr-explain" :hotkey "e" :angle (at 1)}
+   {:name "Explain" :sub "the PR" :cmd "pr-explain" :hotkey "e" :angle (at 1)}
    {:name "Todoist" :sub todoist-sub :cmd "open-in-todoist" :hotkey "t" :angle (at 2)}
    {:name "GitHub" :sub pr-sub :cmd "open-in-github" :hotkey "g" :angle (at 3)}
    {:name "Linear" :sub linear-sub :cmd "open-in-linear" :hotkey "l" :angle (at 4)}
    {:name "Details" :sub "description" :cmd "show-description" :hotkey "d" :angle (at 5)}
-   {:name "Review" :sub "/simpler-review" :cmd "pr-review" :hotkey "v" :angle (at 6)}])
+   {:name "Review" :sub "the PR" :cmd "pr-review" :hotkey "v" :angle (at 6)}])
 
 (def spc-menu
   [{:key "a" :name "agent"
     :actions [{:key "r" :cmd "agent-resume-or-start" :name (fn [t] (if (seq (:sessions t)) "resume" "start")) :sub session-sub}
               {:key "n" :cmd "agent-new-session" :name "new" :sub "fresh session"}
               {:key "s" :cmd "agent-list-sessions" :name "sessions" :sub (fn [t] (if t (str (count (:sessions t))) ""))}
-              {:key "v" :cmd "pr-review" :name "review" :sub "/simpler-review"}
-              {:key "e" :cmd "pr-explain" :name "explain" :sub "/grok"}
-              {:key "a" :cmd "claude-in-repo" :name "claude" :sub (fn [t] (if t "chat" "in the repo"))}]}
+              {:key "v" :cmd "pr-review" :name "review" :sub "the PR"}
+              {:key "e" :cmd "pr-explain" :name "explain" :sub "the PR"}
+              {:key "a" :cmd "claude-in-repo" :name "chat" :sub (fn [t] (if t (:key t) "in the repo"))}]}
    {:key "o" :name "open"
     :actions [{:key "o" :cmd "open-ticket" :name "open it" :sub (fn [t] (if t (if (= "issue" (:kind t)) "Linear" "GitHub") "project"))}
               {:key "l" :cmd "open-in-linear" :name "Linear" :sub linear-sub}
@@ -45,6 +45,7 @@
               {:key "r" :cmd "refresh-project" :name "refresh" :sub "reload"}]}
    ;; A top-level entry with cmd instead of actions is a command of its own.
    {:key "m" :cmd "goto-mine" :name "mine"}
+   {:key "s" :cmd "open-settings" :name "settings"}
    {:key "t" :name "toggle" :actions [{:key "t" :cmd "toggle-theme" :name "theme" :sub "light / dark"}]}])
 
 ;; g opens a ring of its own, of commands only.
@@ -116,9 +117,11 @@
 (defn- ticket [k] (when k (get-in (:model @env) [:nodes k])))
 (defn- command [name] (get (:commands @env) name))
 
+(defn- turned-off? [c] (and (:component c) (not ((:on? (:ctx @env)) (:component c)))))
+
 (defn- applies? [name t]
   (let [c (command name)]
-    (and c (or (nil? (:when c)) (boolean ((:when c) t (:ctx @env)))))))
+    (and c (not (turned-off? c)) (or (nil? (:when c)) (boolean ((:when c) t (:ctx @env)))))))
 
 (defn- toast [m]
   (let [e (el "toast")]
@@ -405,7 +408,7 @@
         "list" (do (set! (.-innerHTML lst)
                          (str (when (:can-start tk) "<button data-new><b>New session</b></button>")
                               (apply str (for [[i s] (reverse (map-indexed vector (:sessions tk)))]
-                                           (str "<div class=\"row\"><button data-i=\"" i "\"><b>" (esc (if (seq (:title s)) (:title s) "Untitled session")) "</b><small>" (esc (str (when-text s) (when (seq (:branch s)) (str " · " (:branch s))))) "</small></button>"
+                                           (str "<div class=\"row\"><button data-i=\"" i "\"><b>" (esc (if (seq (:title s)) (:title s) "Untitled session")) "</b><small>" (esc (str (when-text s) (when (< 1 (count (distinct (map :agent (:sessions tk))))) (str " · " (:agent s))) (when (seq (:branch s)) (str " · " (:branch s))))) "</small></button>"
                                                 "<button class=\"drop\" tabindex=\"-1\" data-drop=\"" i "\" title=\"Not about this ticket (x)\">×</button></div>")))
                               (when (seq (:sessions tk)) "<p class=\"hint\">x: not about this ticket</p>")))
                    (let [r (.getBoundingClientRect lst)]
@@ -467,7 +470,8 @@
   [cmd tk]
   (when-not (applies? cmd tk)
     (let [why (:why (command cmd))]
-      (cond (string? why) why
+      (cond (turned-off? (command cmd)) "That's turned off in Settings (SPC s)"
+            (string? why) why
             (and why tk) (why tk)
             tk (str cmd " doesn't apply to " (:key tk))
             :else "Pick a ticket first: click one, or move with hjkl"))))
@@ -723,7 +727,7 @@
             (echo [(.-key e)] (:cmd s) (if (applies? (:cmd s) (ticket (:key ui))) "done" "bad"))
             (choose! s))))
       (= "ring" (:mode ui)) (when-not (or (.-metaKey e) (.-ctrlKey e) (.-altKey e)) (ring-key e))
-      (or (not= "idle" (:mode ui)) (.-metaKey e) (.-ctrlKey e) (.-altKey e) (some-> (.-target e) (.matches "input,select"))) nil
+      (or (not= "idle" (:mode ui)) (.-metaKey e) (.-ctrlKey e) (.-altKey e) (some-> (.-target e) (.matches "input,select,textarea"))) nil
       (and (> (count (.-key e)) 1) (not= "Enter" (.-key e))) nil
       ;; Two backticks in a row jump back, as in vim.
       (= "`" (.-key e)) (let [again (< (- (.-timeStamp e) (get @env :backtick (- js/Infinity))) 1000)]
@@ -748,7 +752,10 @@
 
 (defn- start! [ctx]
   (let [slot (js/document.getElementById "slot-overlay")
-        commands (merge (apply merge (map :commands (:components ctx))) page-commands)]
+        ;; Each command knows its component, so it is refused while that component is turned off.
+        commands (merge (apply merge (map (fn [c] (into {} (map (fn [[n cmd]] [n (assoc cmd :component (:name c))]) (:commands c))))
+                                          (:components ctx)))
+                        page-commands)]
     (.insertAdjacentHTML slot "beforeend" overlay)
     ;; The search box belongs in the header.
     (.append (js/document.getElementById "slot-header") (js/document.getElementById "find"))
@@ -806,5 +813,5 @@
     :observers [{:watch "request-outcome"
                  :added (fn [[r outcome] _]
                           (when-let [{:keys [verb key]} (get-in @env [:asked r])]
-                            (toast (if (= outcome "launched") (str "Opened " verb (when key (str " for " key)) " in Ghostty")
+                            (toast (if (= outcome "launched") (str "Opened " verb (when key (str " for " key)))
                                        (.replace outcome "error: " "")))))}]}})

@@ -1,5 +1,5 @@
 ;; The server: keeps the log of shared facts, runs the components' server sources and observers,
-;; sends new facts to every page, and accepts the facts pages share.
+;; sends new facts to every page, and accepts the facts and secrets pages share.
 (ns server
   (:require ["node:http" :as http]
             ["node:fs" :as fs]
@@ -23,16 +23,39 @@
   (let [mine (path/join build "mine" "config.mjs")]
     (merge config (when (fs/existsSync mine) (:config (js-await (js/import mine)))))))
 
-(defn- secrets []
-  (let [file (read-edn "secrets.edn")]
-    {:linear (or (.-linear_api_key js/process.env) (get-in file [:linear :api-key]))
-     :todoist (or (.-todoist_api_key js/process.env) (get-in file [:todoist :api-key]))}))
+;; Secrets: API keys from an environment variable, else saved from the app's settings, else
+;; secrets.edn. The ones saved from the app are kept apart from the facts, readable only by you.
+
+(def state-dir
+  (path/join (or (.-XDG_STATE_HOME js/process.env) (path/join (os/homedir) ".local" "state")) "project-graph"))
+
+(def secrets-file (path/join state-dir "secrets.json"))
+
+(defn- read-app-secrets []
+  (if (fs/existsSync secrets-file) (js/JSON.parse (fs/readFileSync secrets-file "utf8")) {}))
+
+(defn- write-app-secrets! [m]
+  (let [owner-only (js/parseInt "600" 8)]
+    (fs/mkdirSync state-dir #js {:recursive true})
+    (fs/writeFileSync secrets-file (js/JSON.stringify m) #js {:mode owner-only})
+    (fs/chmodSync secrets-file owner-only)))
+
+(defn secret-of
+  "A secret's value and where it came from: env, app or file."
+  [{:keys [key env file]} env-vars app-secrets file-secrets]
+  (let [from-env (when env (aget env-vars env))
+        from-app (get app-secrets key)
+        from-file (when file (get-in file-secrets file))]
+    (cond (seq from-env) [from-env "env"]
+          (seq from-app) [from-app "app"]
+          (seq from-file) [from-file "file"])))
+
+(defn- secret-settings [components]
+  (filter #(= :secret (:type %)) (mapcat :settings components)))
 
 ;; The log of shared facts: one JSON fact per line, only ever appended to
 
-(def log-file
-  (path/join (or (.-XDG_STATE_HOME js/process.env) (path/join (os/homedir) ".local" "state"))
-             "project-graph" "facts.jsonl"))
+(def log-file (path/join state-dir "facts.jsonl"))
 
 (defn- read-log []
   (if (fs/existsSync log-file)
@@ -60,20 +83,35 @@
         (doseq [res pages] (send! res fresh))))))
 
 (defn- run-source!
-  "Polls a source now, every so often, and whenever the rule it watches changes. Each fact is
-  stamped with its scope, so what the scope last held can be read back from the log."
-  [ctx {:keys [name every poll watch]} seen-before]
+  "Polls a source now, every so often, whenever the rule it watches changes, and whenever a setting
+  changes, as the source may read it. Each fact is stamped with its scope, so what the scope last
+  held can be read back from the log. While its component is turned off, it is not polled and what
+  it saw is taken away."
+  [ctx component {:keys [name every poll watch]} seen-before owned]
   (let [seen (atom seen-before)
+        scopes (atom (set owned))
         record! (:record! ctx)
-        tick ^:async (fn []
-               (try
-                 (let [{:keys [scope facts]} (js-await (poll ctx))
-                       {facts* :facts now :seen} (system/diff-scope (get @seen scope) facts)]
-                   (swap! seen assoc scope now)
-                   (record! (conj (mapv #(assoc % :scope scope) facts*) {:e name :a "source/error" :v nil}) name))
-                 (catch :default e
-                   (record! [{:e name :a "source/error" :v (.-message e)}] name))))]
-    (js/setInterval tick (* 1000 (or every 60)))
+        timer (atom nil)
+        on? #((:on? ctx) (:name component))
+        record-scope! (fn [scope facts]
+                        (let [{facts* :facts now :seen} (system/diff-scope (get @seen scope) facts)]
+                          (swap! seen assoc scope now)
+                          (swap! scopes conj scope)
+                          (record! (conj (mapv #(assoc % :scope scope) facts*) {:e name :a "source/error" :v nil}) name)))
+        tick ^:async (fn tick []
+               (js/clearTimeout @timer)
+               (reset! timer (js/setTimeout tick (* 1000 (if (fn? every) (every ctx) (or every 60)))))
+               (if-not (on?)
+                 (do (doseq [scope @scopes] (record-scope! scope []))
+                     (record! [{:e name :a "source/error" :v nil}] name))
+                 (try
+                   (let [{:keys [scope facts]} (js-await (poll ctx))]
+                     (record-scope! scope facts))
+                   (catch :default e
+                     (record! [{:e name :a "source/error" :v (.-message e)}] name)))))]
+    (let [started (atom false)]
+      (d/observe! (:db ctx) "setting-fact" (fn [_] (when @started (tick))))
+      (reset! started true))
     (if watch (d/observe! (:db ctx) watch (fn [_] (tick))) (tick))))
 
 ;; HTTP
@@ -87,7 +125,7 @@
        "\"squint-cljs/src/squint/edn.js\":\"/squint/edn.js\"}}</script></head><body>"
        "<header id=\"slot-header\"></header><main id=\"slot-main\"></main><div id=\"slot-overlay\"></div>"
        "<script type=\"module\">import {start} from \"/build/platform/page.mjs\";"
-       "start(" (js/JSON.stringify {:token token :components (:components cfg)}) ")</script>"
+       "start(" (js/JSON.stringify {:token token :components (:components cfg) :config cfg}) ")</script>"
        "</body></html>"))
 
 (def types {".mjs" "text/javascript" ".js" "text/javascript" ".css" "text/css"})
@@ -111,7 +149,7 @@
     (js-await (js/Promise. (fn [ok] (.on req "data" #(.push chunks %)) (.on req "end" ok))))
     (.toString (js/Buffer.concat chunks))))
 
-(defn- handler [cfg sys token record!]
+(defn- handler [cfg sys token record! save-secret!]
   ^:async (fn [req res]
     (let [{:keys [pathname]} (js/URL. (.-url req) "http://x")
           method (.-method req)]
@@ -138,6 +176,12 @@
                 (.writeHead res 204) (.end res))
             (do (.writeHead res 403) (.end res "Forbidden"))))
 
+        (and (= pathname "/secret") (= method "POST"))
+        (let [{:keys [key value] t :token} (js/JSON.parse (js-await (body-of req)))]
+          (if (and (same-origin? req (:port cfg)) (= t token) (save-secret! key value))
+            (do (.writeHead res 204) (.end res))
+            (do (.writeHead res 403) (.end res "Forbidden"))))
+
         :else (do (.writeHead res 404) (.end res "Not found"))))))
 
 (defn ^:async main []
@@ -148,11 +192,29 @@
         _ (d/transact! (:db sys) log)
         record! (recorder sys)
         token (str (js/crypto.randomUUID))
-        ctx (system/context sys record! {:config cfg :secrets (secrets)})
-        seen (system/seen-by-scope log)]
-    (doseq [c (:components sys) s (get-in c [:server :sources])] (run-source! ctx s seen))
+        secrets (secret-settings (:components sys))
+        file-secrets (read-edn "secrets.edn")
+        app-secrets (atom (read-app-secrets))
+        secret (fn [k] (first (secret-of (first (filter #(= k (:key %)) secrets)) js/process.env @app-secrets file-secrets)))
+        ;; Pages see where each secret was set, never its value.
+        record-sources! #(record! (for [s secrets] {:e "settings" :a (system/setting-attribute (:key s))
+                                                    :v (second (secret-of s js/process.env @app-secrets file-secrets))})
+                                  "secrets")
+        save-secret! (fn [k v]
+                       (when (some #(= k (:key %)) secrets)
+                         (swap! app-secrets (fn [m] (if (seq v) (assoc m k v) (dissoc m k))))
+                         (write-app-secrets! @app-secrets)
+                         (record-sources!)
+                         (record! [{:e "settings" :a "secrets/changed" :v (js/Date.now)}] "secrets")
+                         true))
+        ctx (system/context sys record! {:config cfg :secret secret})
+        seen (system/seen-by-scope log)
+        owners (system/scope-owners log)]
+    (record-sources!)
+    (doseq [c (:components sys) s (get-in c [:server :sources])]
+      (run-source! ctx c s seen (keep (fn [[scope from]] (when (= from (:name s)) scope)) owners)))
     (system/start-observers! sys :server ctx)
-    (.listen (http/createServer (handler cfg sys token record!)) (:port cfg) "127.0.0.1"
+    (.listen (http/createServer (handler cfg sys token record! save-secret!)) (:port cfg) "127.0.0.1"
              #(println (str "Project graph at http://127.0.0.1:" (:port cfg) "/")))))
 
 (main)

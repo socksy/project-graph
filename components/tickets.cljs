@@ -13,7 +13,7 @@
 ;;   pr-row         ?url ?number ?title ?state ?checks ?created ?merged ?closed ?head ?author ?repo
 ;;   ticket-pr      ?ticket ?url ?number ?state
 ;;   review-request ?url             (PRs waiting on your review)
-;;   session-row    ?ticket ?session ?end ?title ?branch
+;;   session-row    ?ticket ?session ?end ?title ?branch ?agent
 ;;   ticket-task    ?ticket ?url     (a task tracking the ticket)
 (ns tickets)
 
@@ -108,7 +108,7 @@
                                     (#(assoc % :rr? (contains? rr (:url %))))))
                        n (assoc n :pr pr)]
                    (assoc n
-                          :sessions (vec (sort-by :end (map (fn [[_ s end title branch]] {:id s :end end :title title :branch branch})
+                          :sessions (vec (sort-by :end (map (fn [[_ s end title branch agent]] {:id s :end end :title title :branch branch :agent agent})
                                                             (get sessions (:key n)))))
                           :parent (when (contains? keys (:parent n)) (:parent n))
                           :stale? (boolean (and (:updated-at n) (not= "done" (:state n)) (< (js/Date.parse (:updated-at n)) (- now (* 7 day-ms)))))

@@ -1,5 +1,6 @@
 ;; The page: loads the components, keeps the database in step with the server, shares the page's
-;; facts the server keeps, and runs the components' page sources, observers and views.
+;; facts the server keeps and the secrets typed into it, and runs the components' page sources,
+;; observers and views.
 (ns page
   (:require ["./datalog.mjs" :as d]
             ["./system.mjs" :as system]
@@ -31,7 +32,11 @@
                            (reset! pending true)
                            (js/requestAnimationFrame draw)))))))
 
-(defn ^:async start [{:keys [token components]}]
+(defn- save-secret! [token k v]
+  (js/fetch "/secret" #js {:method "POST" :headers #js {"Content-Type" "application/json"}
+                           :body (js/JSON.stringify {:token token :key k :value v})}))
+
+(defn ^:async start [{:keys [token components config]}]
   (let [modules (js-await (js/Promise.all (map #(js/import (str "/build/" % ".mjs")) components)))
         sys (system/combine (map :component modules))
         db (:db sys)
@@ -39,7 +44,7 @@
                   (let [facts (vec facts)]
                     (d/transact! db facts)
                     (share! token (filter #(system/shared? sys (:a %)) facts))))
-        ctx (system/context sys record! {})
+        ctx (system/context sys record! {:config config :save-secret! (fn [k v] (save-secret! token k v))})
         started (atom false)
         stream (js/EventSource. "/facts")]
     ;; A server with another token has restarted, and may serve new code. The same one again means
