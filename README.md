@@ -31,11 +31,11 @@ Click a ticket for a pie menu, or press `SPC` for a ring of keys laid out like y
 
 ## Running it
 
-Download the app from the [releases page](https://github.com/socksy/project-graph/releases/latest): a zip for Apple Silicon Macs, or an AppImage for Linux. It carries its own server and Node, so you need nothing else installed.
+Download the app from the [releases page](https://github.com/socksy/project-graph/releases/latest). It has a zip for Macs with Apple Silicon and an AppImage for Linux. The app contains its own server and Node, so you do not have to install anything else.
 
-The app is not signed, so macOS asks you to allow it in System Settings → Privacy & Security the first time. On Linux, make the AppImage executable with `chmod +x` before you run it.
+The app is not signed. On macOS, allow the app in System Settings → Privacy & Security the first time you open it. On Linux, make the AppImage executable with `chmod +x` before you run it.
 
-With nix, you can run it from a checkout instead, and it opens in your browser:
+If you have nix, you can run the app from a checkout of this repo instead. The app then opens in your browser:
 
 ```sh
 nix run . -- --open
@@ -51,7 +51,7 @@ The Todoist integration links each ticket to its Todoist task and opens your inb
 
 ## Developing
 
-`bb dev`, inside `nix develop`, serves your checkout and rebuilds and restarts the server whenever a `.cljs` file changes. The desktop app uses the running server if there is one. `bb test` runs the tests. `bb app` builds the desktop app, a [Tauri](https://tauri.app) app, as does `nix run .#app`, and pushing a `v*` tag builds it for a GitHub release. The data model is in the [design notes](docs/design-facts.md).
+`bb dev`, inside `nix develop`, serves your checkout and rebuilds and restarts the server whenever a `.cljs` file changes. The desktop app uses the running server if there is one. `bb test` runs the tests. `bb app` and `nix run .#app` build the desktop app, which is a [Tauri](https://tauri.app) app. When you push a `v*` tag, GitHub builds the app and puts it on a release. The data model is in the [design notes](docs/design-facts.md).
 
 Your own components go in `mine/`, which git ignores, and are listed in `mine/config.cljs`. A command with the same name as a built-in one replaces it:
 
