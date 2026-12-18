@@ -31,6 +31,12 @@ Click a ticket for a pie menu, or press `SPC` for a ring of keys laid out like y
 
 ## Running it
 
+Download the app from the [releases page](https://github.com/socksy/project-graph/releases/latest): a zip for Apple Silicon Macs, or an AppImage for Linux. It carries its own server and Node, so you need nothing else installed.
+
+The app is not signed, so macOS asks you to allow it in System Settings → Privacy & Security the first time. On Linux, make the AppImage executable with `chmod +x` before you run it.
+
+With nix, you can run it from a checkout instead, and it opens in your browser:
+
 ```sh
 nix run . -- --open
 ```
@@ -43,15 +49,9 @@ Keys can also come from `$linear_api_key`, `$todoist_api_key` or `secrets.edn` (
 
 The Todoist integration links each ticket to its Todoist task and opens your inbox with `g i`. It only finds tasks made by [linear-todoist-sync](https://github.com/socksy/linear-todoist-sync), which writes a `Linear ID:` line into each task's description. Todoist stays off until you give it an API key.
 
-## The desktop app
-
-`bb app` builds a [Tauri](https://tauri.app) app that carries its own server and Node, so it runs without nix or this checkout. With nix, `nix run git+ssh://git@github.com/socksy/project-graph#app` builds and opens it. Pushing a `v*` tag builds it for Apple Silicon Macs and as a Linux AppImage on a GitHub release.
-
-The app is not signed, so macOS asks you to allow it in System Settings → Privacy & Security the first time.
-
 ## Developing
 
-`bb dev`, inside `nix develop`, serves your checkout and rebuilds and restarts the server whenever a `.cljs` file changes. The desktop app uses the running server if there is one. `bb test` runs the tests. The data model is in the [design notes](docs/design-facts.md).
+`bb dev`, inside `nix develop`, serves your checkout and rebuilds and restarts the server whenever a `.cljs` file changes. The desktop app uses the running server if there is one. `bb test` runs the tests. `bb app` builds the desktop app, a [Tauri](https://tauri.app) app, as does `nix run .#app`, and pushing a `v*` tag builds it for a GitHub release. The data model is in the [design notes](docs/design-facts.md).
 
 Your own components go in `mine/`, which git ignores, and are listed in `mine/config.cljs`. A command with the same name as a built-in one replaces it:
 
