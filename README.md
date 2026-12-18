@@ -20,6 +20,10 @@ Each milestone is a graph of what blocks what:
 
 ![The graph of one milestone](docs/graph.png)
 
+A line goes around the cards in its way, and one ticket can block many:
+
+![Lines that go around cards](docs/routes.png)
+
 Tickets that share a parent fold into one frame:
 
 ![Tickets that share a parent, in one frame](docs/family.png)
