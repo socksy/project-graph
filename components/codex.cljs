@@ -74,6 +74,7 @@
    :title "Codex"
    :agent agent
    :enabled-by "codex"
+   :css (agents/mark-css "codex" "var(--ink)" "M3 4.5 6.5 8 3 11.5M8.5 11.5H13")
    :settings [{:key "codex" :type :toggle :label "Show Codex sessions" :default true}]
    :server
    {:sources

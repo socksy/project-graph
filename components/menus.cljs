@@ -524,10 +524,9 @@
                    (set! (.-innerHTML (el "ring-body")) (ring-svg tk (:leader ui) (:group ui) (:hi ui))))
         "list" (do (set! (.-innerHTML lst)
                          (str (when (:can-start tk) "<button data-new><b>New session</b></button>")
-                              (apply str (let [mixed-agents? (< 1 (count (distinct (map :agent (:sessions tk)))))]
-                                           (for [[i s] (reverse (map-indexed vector (:sessions tk)))]
-                                           (str "<div class=\"row\"><button data-i=\"" i "\"><b>" (esc (if (seq (:title s)) (:title s) "Untitled session")) "</b><small>" (esc (str (when-text s) (when mixed-agents? (str " · " (:agent s))) (when (seq (:branch s)) (str " · " (:branch s))))) "</small></button>"
-                                                "<button class=\"drop\" tabindex=\"-1\" data-drop=\"" i "\" title=\"Not about this ticket (x)\">×</button></div>"))))
+                              (apply str (for [[i s] (reverse (map-indexed vector (:sessions tk)))]
+                                           (str "<div class=\"row\"><button data-i=\"" i "\"><b><i class=\"agent-mark\" data-agent=\"" (esc (:agent s)) "\" title=\"" (esc (:agent s)) "\"></i>" (esc (if (seq (:title s)) (:title s) "Untitled session")) "</b><small>" (esc (str (when-text s) (when (seq (:branch s)) (str " · " (:branch s))))) "</small></button>"
+                                                "<button class=\"drop\" tabindex=\"-1\" data-drop=\"" i "\" title=\"Not about this ticket (x)\">×</button></div>")))
                               (when (seq (:sessions tk)) "<p class=\"hint\">x: not about this ticket</p>")))
                    (place-list! lst ui))
         "related" (do (set! (.-innerHTML lst)

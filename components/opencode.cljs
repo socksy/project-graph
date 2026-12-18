@@ -55,6 +55,7 @@
    :title "opencode"
    :agent agent
    :enabled-by "opencode"
+   :css (agents/mark-css "opencode" "var(--ink)" "M6 2.5H3.5v11H6M10 2.5h2.5v11H10")
    :settings [{:key "opencode" :type :toggle :label "Show opencode sessions" :default true}]
    :server
    {:sources

@@ -18,6 +18,14 @@
 
 ;; Reading sessions
 
+(defn mark-css
+  "CSS for the mark drawn beside an agent's sessions: a stroked SVG path on a 16-unit square, in a colour."
+  [id color path]
+  (let [svg (str "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2'"
+                 " stroke-linecap='round' stroke-linejoin='round'><path d='" path "'/></svg>")
+        url (str "url(\"data:image/svg+xml," (js/encodeURIComponent svg) "\")")]
+    (str ".agent-mark[data-agent=\"" id "\"]{border-radius:0;background:" color ";-webkit-mask-image:" url ";mask-image:" url "}")))
+
 (defn ticket-keys
   "Ticket keys a text mentions, like ABC-2802, in upper case."
   [re text]

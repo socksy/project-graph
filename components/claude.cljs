@@ -89,6 +89,7 @@
    :title "Claude Code"
    :agent agent
    :enabled-by "claude"
+   :css (agents/mark-css "claude" "#d97757" "M8 1.5v13M1.5 8h13M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2")
    :settings [{:key "claude" :type :toggle :label "Show Claude Code sessions" :default true}]
    :server
    {:sources
