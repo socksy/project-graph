@@ -144,7 +144,8 @@
     :gone? #(not (shown? "#list:not([hidden])"))}
    {:text (list "Press " [:kbd "`"] " twice to come back.")
     :done? #(or (nil? (with-related)) (backticked? %))}
-   {:text (list "That's it. Press " [:kbd "?"] " any time to see every shortcut.")
+   {:text (list "That's it. Press " [:kbd "?"] " any time to see every shortcut. To take this tour again, press "
+                [:kbd "SPC"] " " [:kbd "SPC"] " and pick " [:b "tutorial"] ".")
     :done? (constantly false)}])
 
 (defn past
