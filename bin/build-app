@@ -47,6 +47,16 @@ case $(uname) in
   Darwin)
     cargo tauri build --bundles app
     bundle=target/release/bundle/macos
+    # The dev shell's linker points the app at libraries in the nix store, which other Macs lack.
+    # macOS ships the same ones, so the app is pointed at those and signed again.
+    exe=$bundle/ProjectGraph.app/Contents/MacOS/project-graph
+    for lib in $(otool -L "$exe" | awk '$1 ~ "^/nix/store/" {print $1}'); do
+      install_name_tool -change "$lib" "/usr/lib/$(basename "$lib")" "$exe"
+    done
+    codesign --force --options runtime --sign - "$bundle/ProjectGraph.app"
+    if otool -L "$bundle"/ProjectGraph.app/Contents/MacOS/* | grep -q /nix/store/; then
+      echo "The app still links to the nix store, so it only runs on this Mac" >&2; exit 1
+    fi
     ditto -c -k --keepParent "$bundle/ProjectGraph.app" "$bundle/ProjectGraph.zip"
     echo "To send: $repo/src-tauri/$bundle/ProjectGraph.zip" ;;
   *) cargo tauri build ;;
