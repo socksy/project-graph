@@ -2,6 +2,8 @@
 # Builds the desktop app with Tauri: a window on the graph page that runs the server while open.
 # The app carries the server, compiled, and the official Node build to run it, so it needs
 # neither nix nor this checkout. On macOS it is signed ad hoc, and zipped to send to someone.
+# On Linux it is an AppImage. Build it outside nix, with the distribution's Rust and WebKitGTK
+# and SQUINT_DIR set, or it links to the nix store and runs only where that is.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 [[ -n "${SQUINT_DIR:-}" ]] || exec nix develop "$repo" -c "$0" "$@"
@@ -59,5 +61,7 @@ case $(uname) in
     fi
     ditto -c -k --keepParent "$bundle/ProjectGraph.app" "$bundle/ProjectGraph.zip"
     echo "To send: $repo/src-tauri/$bundle/ProjectGraph.zip" ;;
-  *) cargo tauri build ;;
+  *)
+    cargo tauri build --bundles appimage
+    echo "To send: $(ls "$repo"/src-tauri/target/release/bundle/appimage/*.AppImage)" ;;
 esac

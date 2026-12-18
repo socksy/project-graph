@@ -1,0 +1,58 @@
+# Builds the desktop app for Apple Silicon Macs and x86-64 Linux when a version tag is pushed,
+# and publishes both on a GitHub release. Run by hand, it only builds them.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@main
+      - run: bin/build-app
+      - run: mv src-tauri/target/release/bundle/macos/ProjectGraph.zip "ProjectGraph-$GITHUB_REF_NAME-macos-arm64.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: "ProjectGraph-*.zip" }
+
+  linux:
+    # Without nix, so the app links to the system's libraries. The oldest Ubuntu GitHub offers,
+    # as an AppImage runs only where glibc is at least as new as where it was built.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libfuse2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri, cache-all-crates: true }
+      - run: cargo install tauri-cli --version "^2" --locked
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      # The Squint the flake pins.
+      - run: |
+          url=$(grep -o 'https://registry.npmjs.org/squint-cljs/[^"]*' flake.nix)
+          mkdir -p "$RUNNER_TEMP/squint"
+          curl -fsSL "$url" | tar -xz -C "$RUNNER_TEMP/squint" --strip-components 1
+          echo "SQUINT_DIR=$RUNNER_TEMP/squint" >> "$GITHUB_ENV"
+      - run: bin/build-app
+      - run: mv src-tauri/target/release/bundle/appimage/*.AppImage "ProjectGraph-$GITHUB_REF_NAME-linux-x86_64.AppImage"
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: "ProjectGraph-*.AppImage" }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [macos, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
+      - run: gh release create "$GITHUB_REF_NAME" ProjectGraph-* --repo "$GITHUB_REPOSITORY" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
