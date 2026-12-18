@@ -76,11 +76,13 @@
                        context (into ["--append-system-prompt" context])
                        prompt (conj prompt))}))
    :resume resume
-   ;; --desktop takes no prompt yet.
-   ;; It won't take a session that is open somewhere else, the desktop app included.
+   ;; --desktop won't take a session that is open somewhere else, the desktop app included.
+   ;; A new session is a link rather than --desktop, which takes no prompt; the app leaves it as a draft to send.
    :app {:resume (fn [id] {:argv (in-terminal ["claude" "--desktop" "--resume" id])
                            :open-elsewhere {:says "is open in another terminal" :then (resume id)}})
-         :start (fn [_] {:argv (in-terminal ["claude" "--desktop"])})}})
+         :start (fn [{:keys [dir prompt]}]
+                  {:url (str "claude://code/new?" (.toString (js/URLSearchParams. (into {} (filter (fn [[_ v]] (some? v)) {"folder" dir "q" prompt})))))
+                   :prompted true})}})
 
 (def component
   {:name "claude"

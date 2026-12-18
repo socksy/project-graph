@@ -79,12 +79,15 @@
            (fn [] (assert/equal (agents/failure-text "Command failed: script\n"
                                                      "^D\b\b\u001b[0m\u001b[31mSession s1 is open in another terminal.\u001b[39m\u001b[?25l\r\n")
                                 "Command failed: script\nSession s1 is open in another terminal."))))
-    (js-await (check "opencode's app is given the prompt, so it needs no clipboard; Claude's and Codex's apps aren't"
-           (fn [] (let [p ((get-in opencode/agent [:app :start]) {:dir "/repo" :prompt "Work on X-1: fix it"})]
+    (js-await (check "opencode's, Claude's and Codex's apps are given the prompt, so they need no clipboard"
+           (fn [] (let [p ((get-in opencode/agent [:app :start]) {:dir "/repo" :prompt "Work on X-1: fix it"})
+                        c ((get-in claude/agent [:app :start]) {:dir "/repo" :prompt "Work on X-1: fix it"})]
                     (assert/equal (:url p) "opencode://new-session?directory=%2Frepo&prompt=Work+on+X-1%3A+fix+it")
                     (assert/equal (:prompted p) true)
-                    (assert/ok (not (:prompted ((get-in codex/agent [:app :start]) {:dir "/repo" :prompt "x"}))))
-                    (assert/ok (not (:prompted ((get-in claude/agent [:app :start]) {:dir "/repo" :prompt "x"}))))))))
+                    (assert/equal (:url c) "claude://code/new?folder=%2Frepo&q=Work+on+X-1%3A+fix+it")
+                    (assert/equal (:prompted c) true)
+                    (assert/deepEqual ((get-in codex/agent [:app :start]) {:dir "/repo" :prompt "Work on X-1: fix it"})
+                                      {:url "codex://threads/new?path=%2Frepo&prompt=Work%20on%20X-1%3A%20fix%20it" :prompted true})))))
     (js-await (check "an opencode session is started with an id chosen up front, so the request links to it"
            (fn [] (let [{:keys [session argv]} ((:start opencode/agent) {:prompt "go"})]
                     (assert/ok (.startsWith session "ses_"))

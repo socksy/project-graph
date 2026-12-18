@@ -63,7 +63,11 @@
    :resume (fn [id] {:argv ["codex" "resume" id]})
    ;; The links `codex app` and the CLI's own thread links use.
    :app {:resume (fn [id] {:url (str "codex://threads/" id)})
-         :start (fn [{:keys [dir]}] {:url (str "codex://threads/new?path=" (js/encodeURIComponent dir))})}})
+         ;; The prompt is left in the composer, unsent.
+         :start (fn [{:keys [dir prompt]}]
+                  {:url (str "codex://threads/new?path=" (js/encodeURIComponent dir)
+                             (when prompt (str "&prompt=" (js/encodeURIComponent prompt))))
+                   :prompted true})}})
 
 (def component
   {:name "codex"
