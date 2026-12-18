@@ -1,21 +1,38 @@
 # project-graph
 
-A small platform for local, live views of your work, and a set of components built on it that show a project as a graph: milestones, what blocks what, whose tickets are whose, how far along it is, and which Claude Code, Codex or opencode sessions belong to each ticket. From any ticket you can resume or start a session, have one review or explain its PR with the [`simpler-review`](https://github.com/socksy/agent-skills) and [`grok`](https://github.com/socksy/agent-skills) skills, or open it in Linear, GitHub or Todoist.
+project-graph shows a project as a graph on your own machine. It shows the milestones, which tickets block which, who owns each ticket and how far along the project is. It also shows the Claude Code, Codex and opencode sessions that belong to each ticket. The page updates by itself when something changes.
 
-![Progress, milestones and your tickets](docs/overview.png)
+From a ticket you can resume a session or start a new one. You can ask a session to review or explain the ticket's PR with the [`simpler-review`](https://github.com/socksy/agent-skills) and [`grok`](https://github.com/socksy/agent-skills) skills. You can also open the ticket in Linear, GitHub or Todoist.
 
-![A milestone's dependency graph](docs/graph.png)
+The screenshots show a made-up project.
 
-Click a ticket for the pie menu, or press `SPC` for the keyboard ring, where each letter sits where its key is on the keyboard:
+## What you see
 
-![Click pie](docs/pie.png)
-![Keyboard ring](docs/ring.png)
+The top of the page is about you. "Mine" groups your tickets: the ones you can work on now, the ones that are blocked, the ones in review and the PRs that wait for your review. The card with the solid color is the ticket to work on next. Below it, the progress chart counts the tickets that are done, in review, in a draft PR or without a PR, and it guesses when the rest will be done. Each milestone has a bar of its own.
 
-`SPC SPC`, `:` or `⌘⇧P` (`F1`, as in VS Code) lists every command by name:
+![Your tickets and the progress of the project](docs/overview.png)
 
-![Command list](docs/commands.png)
+Each milestone has a graph. An arrow goes from a ticket to the ticket that it blocks. A dashed arrow joins a ticket in a different milestone. A faded card is done.
 
-![Dark mode](docs/dark.png)
+![The graph of one milestone](docs/graph.png)
+
+Tickets that are not in a graph go in lanes by their state. Tickets that share a parent go into one frame, with the parent at the top. The strip below the parent shows how many of the children are done, and it shows or hides them. In each title, bold marks the words that make the ticket different from the others.
+
+![Tickets that share a parent, in one frame](docs/family.png)
+
+## Menus and keys
+
+If you click a ticket, a pie menu opens. Each slice has one letter in color, and that letter is the key for the slice.
+
+![The pie menu](docs/pie.png)
+
+If you press `SPC`, a keyboard ring opens on the selected ticket. Each letter sits in the ring where its key is on the keyboard. `SPC a` opens the ring for agent sessions, shown here.
+
+![The ring for agent sessions](docs/ring.png)
+
+`SPC SPC`, `:`, `⌘⇧P` or `F1` opens the list of all commands, with the keys for each one. `h`, `j`, `k` and `l` move between tickets, `/` searches and `?` shows every key.
+
+![The list of commands](docs/commands.png)
 
 ## Running it
 
@@ -23,55 +40,76 @@ Click a ticket for the pie menu, or press `SPC` for the keyboard ring, where eac
 nix run . -- --open
 ```
 
-Then take the short tour the page offers, or press `SPC s` (or click Settings) and paste a Linear API key. `SPC SPC tutorial` runs the tour again. Everything else is there too: which agent new sessions use, whether they open in Ghostty, kitty, iTerm2 or each agent's desktop app, where your repos are, and the Todoist key if you use it (Todoist stays off until it has one). Settings are kept with the app's other state in `~/.local/state/project-graph/`; API keys go in a file of their own there that only you can read, and are never sent to the page.
+The page offers a short tour. To take the tour later, press `SPC SPC` and choose `tutorial`. To add a Linear API key, press `SPC s` or click Settings.
 
-`nix run .` brings node, Squint and the `gh` CLI; `nix develop` gives a shell with them and the Rust tools for the app. For GitHub, either run `gh auth login` once or paste a token into the settings. You also need Ghostty, kitty or iTerm2 for launching sessions (or the agents' desktop apps), and Claude Code, Codex or opencode. Sessions from each show up when it has any (`~/.claude/projects`, `$CODEX_HOME/sessions`, opencode's database); each can be turned off in the settings. A desktop app that can't be handed a prompt, as Claude's and Codex's can't yet, gets it on your clipboard to paste.
+![Settings](docs/settings.png)
 
-The settings also show which of the skills each agent has, and an Install button that runs [`npx skills add socksy/agent-skills`](https://github.com/socksy/agent-skills) in a terminal for every agent you use, so you can answer its questions there. They bring the design notes new sessions are asked to read, too. Point "Install skills from" and the skill names at other skills if you'd rather.
+The settings also choose which agent new sessions use. Sessions open in Ghostty, kitty or iTerm2, or in each agent's desktop app. The settings also say where your repos are and hold the Todoist key. Todoist stays off until it has a key. The app keeps its settings in `~/.local/state/project-graph/`, with its other state. It keeps API keys in a separate file there, which only you can read. It never sends API keys to the page.
 
-You can also keep keys in `secrets.edn` (see `secrets.edn.example`) or `$linear_api_key` and `$todoist_api_key`, and defaults for any setting in `mine/config.cljs` (see `examples/config.cljs`). A setting made in the app wins over the file.
+`nix run .` brings node, Squint and the `gh` CLI. `nix develop` gives you a shell with these tools and the Rust tools for the desktop app. For GitHub, run `gh auth login` once, or paste a token into the settings.
 
-`bb dev` (inside `nix develop`) serves from your checkout, and rebuilds and restarts the server whenever a `.cljs` file under `platform/`, `components/` or `mine/` changes. Open pages reload by themselves. The desktop app uses a server that's already running, so start `bb dev` first and the app shows the live one.
+To launch sessions, you need Ghostty, kitty, iTerm2 or the agents' desktop apps. You also need Claude Code, Codex or opencode. The sessions of each agent show up when it has some: in `~/.claude/projects`, in `$CODEX_HOME/sessions` or in the database of opencode. You can turn off each agent in the settings. Some desktop apps cannot take a prompt from outside. For those, the app puts the prompt on your clipboard, and you paste it.
 
-`bb app` builds the desktop app with [Tauri](https://tauri.app) (`src-tauri/`). It carries the compiled server and Node to run it, so it needs neither nix nor this checkout: you can send it to someone. Opening it starts that server, unless one is already running (such as `bb dev`), and quitting it stops it. Links open in your browser. On macOS the app lands in `src-tauri/target/release/bundle/macos/`, with `ProjectGraph.zip` beside it to send.
+The settings show which skills each agent has. The Install button runs [`npx skills add socksy/agent-skills`](https://github.com/socksy/agent-skills) in a terminal for each agent that you use, so you can answer its questions there. The skills also bring the design notes that new sessions read. To use different skills, change "Install skills from" and the skill names.
 
-With nix, `nix run git+ssh://git@github.com/socksy/project-graph#app` builds and opens the app, and `nix profile install …#app` keeps it (on macOS in `~/Applications/Nix Apps` or wherever your setup links nix's apps). Built on the machine that runs it, it opens straight away. `nix run git+ssh://git@github.com/socksy/project-graph -- --open` runs the server alone and opens it in your browser.
+You can also keep keys in `secrets.edn` (see `secrets.edn.example`), or in `$linear_api_key` and `$todoist_api_key`. You can give a default for any setting in `mine/config.cljs` (see `examples/config.cljs`). A setting that you make in the app wins over the file.
 
-The app isn't signed with an Apple Developer ID, so macOS stops it the first time it's opened after a download: open it, dismiss the warning, then choose Open Anyway in System Settings → Privacy & Security. A zip fetched with `curl` isn't marked as downloaded, so it opens straight away.
+## Developing
+
+Run `bb dev` inside `nix develop`. It serves the page from your checkout. When a `.cljs` file under `platform/`, `components/` or `mine/` changes, it rebuilds and restarts the server, and open pages reload. The desktop app uses a server that is already running. If you start `bb dev` first, the app shows your live checkout.
+
+## The desktop app
+
+`bb app` builds the desktop app with [Tauri](https://tauri.app) (`src-tauri/`). The app carries the compiled server and the Node that runs it, so it does not need nix or this checkout. You can send it to someone. When you open the app, it starts the server, unless a server is already running (for example, `bb dev`). When you quit the app, it stops the server. Links open in your browser. On macOS, the app is in `src-tauri/target/release/bundle/macos/`, with `ProjectGraph.zip` next to it to send.
+
+When you push a tag that starts with `v`, GitHub Actions builds the app for Macs with Apple Silicon and as a Linux AppImage, and attaches both to a GitHub release.
+
+With nix, `nix run git+ssh://git@github.com/socksy/project-graph#app` builds the app and opens it. `nix profile install …#app` keeps the app. On macOS, it goes in `~/Applications/Nix Apps`, or wherever your setup links the apps of nix. An app that you build on the same machine opens at once. `nix run git+ssh://git@github.com/socksy/project-graph -- --open` runs only the server and opens it in your browser.
+
+The app does not have an Apple Developer ID signature. Thus macOS stops it the first time you open it after a download. To open it:
+
+1. Open the app and close the warning.
+2. Go to System Settings → Privacy & Security.
+3. Click Open Anyway.
+
+A zip that you get with `curl` does not have the download mark, so it opens at once.
 
 ## How it works
 
-Everything is facts, `[entity attribute value]`, in one log ([design notes](docs/design-facts.md)). The server keeps the facts that outlive a page in `~/.local/state/project-graph/facts.jsonl` and sends new ones to every page as they arrive, so the page updates by itself. Each page keeps its own copy and works out what to show from it with a small [Datalog](platform/datalog.cljs): views redraw only when the rules they watch change.
+All data is facts, `[entity attribute value]`, in one log ([design notes](docs/design-facts.md)). The server keeps the facts that outlive a page in `~/.local/state/project-graph/facts.jsonl`. It sends new facts to every page when they arrive, so the page updates by itself. Each page keeps its own copy of the facts. A small [Datalog](platform/datalog.cljs) (a query language of rules over facts) works out what to show. A view redraws only when the rules that it watches change.
 
-The platform (`platform/`) knows nothing about projects. Everything else is a component (`components/`), a map of what it adds:
+The platform (`platform/`) knows nothing about projects. Everything else is a component (`components/`). A component is a map of what it adds:
 
-- `:schema`, its attributes and who sees them: `:session` facts stay in the page that made them, `:user` facts are kept by the server;
-- `:rules`, Datalog relations, and `:fns` they call;
-- `:server` sources (polled for facts) and observers (acting when a rule gains a tuple);
-- `:page` sources, observers and views (hiccup, redrawn when the rules they watch change);
-- `:commands`, each with `:when` it applies to a ticket, an optional `:why` that says why not, and a `:run` that returns effects such as `[:open url]`;
-- `:settings`, what the settings screen lets you change, and `:enabled-by`, the toggle among them that turns the component off;
+- `:schema`: its attributes and who sees them. `:session` facts stay in the page that made them. The server keeps `:user` facts.
+- `:rules`: Datalog relations, and `:fns` that they call.
+- `:server`: sources, which the server polls for facts, and observers, which act when a rule gets a new tuple.
+- `:page`: sources, observers and views. A view is hiccup that redraws when the rules it watches change.
+- `:commands`: each command has `:when` it applies to a ticket, an optional `:why` that says why not, and a `:run` that returns effects such as `[:open url]`.
+- `:settings`: what the settings screen lets you change. `:enabled-by` names the toggle among them that turns the component off.
 - `:css`.
 
 | component | what it does |
 |---|---|
-| `tickets` | the shape of project and ticket data, whichever tracker it comes from, and the project picker |
+| `tickets` | the shape of project and ticket data from any tracker, and the project picker |
 | `linear` | Linear as a source of tickets |
-| `github` | PR state for linked PRs, and PRs waiting on your review |
-| `agents` | which sessions are about which tickets, and starting or resuming them in a terminal or a desktop app |
-| `claude`, `codex`, `opencode` | each agent's sessions, read from its transcripts, and how to run it |
+| `github` | the state of linked PRs, and the PRs that wait for your review |
+| `agents` | which sessions are about which tickets, and how to start or resume them in a terminal or a desktop app |
+| `claude`, `codex`, `opencode` | the sessions of each agent, read from its transcripts, and how to run it |
 | `todoist` | the Todoist task for each ticket, and your inbox |
-| `settings` | the settings screen, drawn from every component's `:settings` |
-| `progress` | the burn-up chart and milestone meters |
-| `board` | your tickets, and each milestone's tickets as lanes and graphs ([layout](components/layout.cljs)) |
-| `menus` | the click pie, keyboard rings, command list, search, hjkl and the description card |
-| `theme`, `sources` | colours with light and dark, and source errors |
+| `settings` | the settings screen, drawn from the `:settings` of every component |
+| `progress` | the progress chart and the bars for each milestone |
+| `board` | your tickets, and the tickets of each milestone as lanes, frames and graphs ([layout](components/layout.cljs)) |
+| `menus` | the pie menu, the keyboard rings, the list of commands, search, hjkl and the description card |
+| `folds` | sections that fold, and that stay open or shut when a view redraws |
+| `zoom` | zoom with a pinch or with `⌘`/`Ctrl` and `=`, `-` or `0` |
+| `tutorial` | the short tour |
+| `theme`, `sources` | light and dark colors, and errors from sources |
 
-A tracker such as Jira would be one more source writing the same `ticket/*` attributes, and another agent one more component writing `session/*` with an `:agent` map of how to start and resume it.
+To add a tracker such as Jira, you write one more source that writes the same `ticket/*` attributes. To add an agent, you write one more component that writes `session/*`, with an `:agent` map that says how to start and resume it.
 
 ## Your own components
 
-Components in `mine/` (beside `secrets.edn`, kept out of git) are compiled with the rest. List them in `mine/config.cljs`:
+Put your own components in `mine/`, next to `secrets.edn`. Git ignores this folder. The build compiles them with the rest. List them in `mine/config.cljs`:
 
 ```clojure
 ;; mine/review-files.cljs: GitHub opens on the PR's changed files
@@ -82,4 +120,4 @@ Components in `mine/` (beside `secrets.edn`, kept out of git) are compiled with 
                                 :run (fn [t] [[:open (str (get-in t [:pr :url]) "/files")]])}}})
 ```
 
-Commands with the same name replace the built-in ones, so this changes the GitHub slice and `SPC o g`.
+A command with the same name as a built-in command replaces it. This example changes the GitHub slice and `SPC o g`.
