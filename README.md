@@ -1,3 +1,5 @@
+I vibe coded this app to keep up with the flood of vibe coded tickets that comes with working heavily with LLMs. An LLM wrote this README too, so all of it is LLM slop.
+
 # project-graph
 
 Agents write code fast, and they write tickets just as fast. A plan turns into an epic, the epic turns into ten child tickets, and each ticket gets a branch, a PR and a few agent sessions that you half remember. Linear shows all of it as one long list. The list does not tell you what to work on next, what is blocked, or which terminal had the session about that ticket.
@@ -14,7 +16,7 @@ The page updates by itself when anything changes.
 
 ![Your tickets and the progress of the project](docs/overview.png)
 
-I vibe coded this app to keep up with the vibe coded tickets at a company where LLMs write a lot of the work. An LLM wrote this README too, so all of it is LLM slop. The screenshots show a made-up project.
+The screenshots show a made-up project.
 
 ## A closer look
 
