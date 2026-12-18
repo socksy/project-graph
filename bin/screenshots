@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Serves a made-up project and retakes the README screenshots in docs/, all or the named ones
+# (overview graph routes family pie ring settings). Needs nix develop and Google Chrome.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+port=8790 cdp=9444
+chrome=${CHROME:-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
+
+mkdir -p "$work/mine" "$work/home/.local/state/project-graph"
+echo '(ns config) (def config {:port '$port' :code-dir "/Users/sam/code"})' > "$work/mine/config.cljs"
+echo '{"e":"tutorial","a":"tutorial/seen","v":true,"at":1797534543062,"from":"page"}' > "$work/home/.local/state/project-graph/facts.jsonl"
+
+session() {
+  local dir="$work/home/.claude/projects/-Users-sam-code-notes-app"; mkdir -p "$dir"
+  printf '{"type":"user","cwd":"/Users/sam/code/notes-app","gitBranch":"%s","timestamp":"%s"}\n{"type":"ai-title","aiTitle":"%s"}\n{"type":"assistant","cwd":"/Users/sam/code/notes-app","gitBranch":"%s","timestamp":"%s"}\n' \
+    "$2" "$4" "$3" "$2" "$5" > "$dir/$1.jsonl"
+}
+session 0a1b2c3d-0001-4000-8000-000000000001 sam/app-108-push-local-changes-in-batches "APP-108 batch the push queue" 2026-12-15T09:10:00Z 2026-12-15T11:40:00Z
+session 0a1b2c3d-0002-4000-8000-000000000002 sam/app-108-push-local-changes-in-batches "APP-108 review fixes" 2026-12-17T14:00:00Z 2026-12-17T15:20:00Z
+session 0a1b2c3d-0003-4000-8000-000000000003 sam/app-110-retry-with-backoff-when-the-ne "APP-110 backoff and jitter" 2026-12-18T09:30:00Z 2026-12-18T10:45:00Z
+session 0a1b2c3d-0004-4000-8000-000000000004 sam/app-115-detect-edits-to-the-same-note "APP-115 vector clocks for notes" 2026-12-16T10:00:00Z 2026-12-16T12:30:00Z
+session 0a1b2c3d-0005-4000-8000-000000000005 sam/app-116-merge-text-edits-line-by-line "APP-116 try a line diff merge" 2026-12-17T16:00:00Z 2026-12-17T16:50:00Z
+node "$repo/bin/build.mjs" "$work/build" "$repo" platform components
+node "$repo/bin/build.mjs" "$work/build" "$work" mine
+
+(cd "$work" && exec env -i PATH="$PATH" SQUINT_DIR="$SQUINT_DIR" HOME="$work/home" linear_api_key=demo GITHUB_TOKEN=demo \
+  node --import "$repo/docs/screenshots/preload.mjs" "$work/build/platform/server.mjs") > "$work/server.log" 2>&1 &
+server=$!
+"$chrome" --headless=new --remote-debugging-port=$cdp --user-data-dir="$work/chrome" --hide-scrollbars about:blank > /dev/null 2>&1 &
+browser=$!
+trap 'kill $server $browser 2> /dev/null; rm -rf "$work"' EXIT
+
+until curl -sf -o /dev/null http://127.0.0.1:$port/ && curl -sf -o /dev/null http://127.0.0.1:$cdp/json/list; do sleep 1; done
+node "$repo/docs/screenshots/take.mjs" http://127.0.0.1:$port/ $cdp "$repo/docs" "$@"

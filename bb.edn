@@ -4,5 +4,7 @@
               :task (shell "node bin/dev.mjs")}
          test {:doc "Run the Squint tests (needs nix develop)"
                :task (shell "bin/test")}
+         screenshots {:doc "Retake the README screenshots of a made-up project (needs nix develop and Google Chrome)"
+                      :task (apply shell "bin/screenshots" *command-line-args*)}
          app {:doc "Build the desktop app, which runs the server while its window is open"
               :task (shell "bin/build-app")}}}
