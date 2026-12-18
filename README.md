@@ -1,16 +1,24 @@
 # project-graph
 
-project-graph shows a project as a graph on your own machine. It shows the milestones, which tickets block which, who owns each ticket and how far along the project is. It also shows the Claude Code, Codex and opencode sessions that belong to each ticket. The page updates by itself when something changes.
+Agents write code fast, and they write tickets just as fast. A plan turns into an epic, the epic turns into ten child tickets, and each ticket gets a branch, a PR and a few agent sessions that you half remember. Linear shows all of it as one long list. The list does not tell you what to work on next, what is blocked, or which terminal had the session about that ticket.
 
-From a ticket you can resume a session or start a new one. You can ask a session to review or explain the ticket's PR with the [`simpler-review`](https://github.com/socksy/agent-skills) and [`grok`](https://github.com/socksy/agent-skills) skills. You can also open the ticket in Linear, GitHub or Todoist.
+project-graph runs on your own machine and draws the project as a graph. It reads the tickets from Linear, the PRs from GitHub and the transcripts of your Claude Code, Codex and opencode sessions, and puts them in one place:
 
-The screenshots show a made-up project.
+- It picks the ticket to work on next, and shows what blocks the rest.
+- Each card shows its PR, failing CI and the sessions about it.
+- One key resumes the session about a ticket. Another starts a new one on the ticket's branch, with the ticket as the prompt.
+- One key asks a session to review or explain the PR, with the [`simpler-review`](https://github.com/socksy/agent-skills) and [`grok`](https://github.com/socksy/agent-skills) skills.
+- It works out when the project will be done at the pace so far, and which milestones are late.
 
-## What you see
-
-The top of the page is about you. "Mine" groups your tickets: the ones you can work on now, the ones that are blocked, the ones in review and the PRs that wait for your review. The card with the solid color is the ticket to work on next. Below it, the progress chart counts the tickets that are done, in review, in a draft PR or without a PR, and it guesses when the rest will be done. Each milestone has a bar of its own.
+The page updates by itself when anything changes.
 
 ![Your tickets and the progress of the project](docs/overview.png)
+
+I vibe coded this app to keep up with the vibe coded tickets at a company where LLMs write a lot of the work. An LLM wrote this README too, so all of it is LLM slop. The screenshots show a made-up project.
+
+## A closer look
+
+The top of the page is about you. "Mine" groups your tickets: the ones you can work on now, the ones that are blocked, the ones in review and the PRs that wait for your review. The card with the solid color is the ticket to work on next. Below it, the progress chart counts the tickets that are done, in review, in a draft PR or without a PR. Each milestone has a bar of its own.
 
 Each milestone has a graph. An arrow goes from a ticket to the ticket that it blocks. A dashed arrow joins a ticket in a different milestone. A faded card is done.
 
